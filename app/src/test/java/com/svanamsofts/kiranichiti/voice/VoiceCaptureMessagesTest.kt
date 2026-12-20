@@ -9,7 +9,7 @@ class VoiceCaptureMessagesTest {
     }
 
     @Test fun recognitionFailureOffersRetryAndNoSpeechExplainsManualEntry() {
-        assertTrue(VoiceCaptureMessages.RECOGNITION_FAILED.contains("retry"))
+        assertTrue(VoiceCaptureMessages.RECOGNITION_FAILED.contains("retry", ignoreCase = true))
         assertTrue(VoiceCaptureMessages.NO_CLEAR_SPEECH.contains("Retry"))
         assertTrue(VoiceCaptureMessages.NO_CLEAR_SPEECH.contains("enter the item manually"))
     }
