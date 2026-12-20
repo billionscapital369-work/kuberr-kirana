@@ -189,7 +189,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         repository.load(saved.id)?.let { savedBill ->
                                             bill = savedBill.bill
                                             shopName = savedBill.header.shopName
-                                            receipt = savedBill.bill.toReceipt(saved.billNumber, savedBill.payments, saved.header.createdAt, savedBill.header.shopName)
+                                            receipt = savedBill.bill.toReceipt(saved.billNumber, savedBill.payments, savedBill.header.createdAt, savedBill.header.shopName)
                                         }
                                     }
                                 })
