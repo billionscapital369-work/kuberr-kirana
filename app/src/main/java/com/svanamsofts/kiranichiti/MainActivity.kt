@@ -15,12 +15,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.svanamsofts.kiranichiti.billing.*
@@ -29,11 +35,10 @@ import com.svanamsofts.kiranichiti.database.DatabaseProvider
 import com.svanamsofts.kiranichiti.database.SavedBill
 import com.svanamsofts.kiranichiti.printing.BluetoothEscPosPrinter
 import com.svanamsofts.kiranichiti.printing.Receipt
-import com.svanamsofts.kiranichiti.printing.ReceiptItem
 import com.svanamsofts.kiranichiti.printing.ReceiptPdf
-import com.svanamsofts.kiranichiti.printing.currentReceiptTime
 import com.svanamsofts.kiranichiti.printing.formatRupees
-import com.svanamsofts.kiranichiti.printing.receiptTime
+import com.svanamsofts.kiranichiti.printing.toReceipt
+import com.svanamsofts.kiranichiti.printing.toUnpaidDraftReceipt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +47,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = BillingRepository(DatabaseProvider.get(applicationContext).billingDao())
-        setContent { MaterialTheme { BillingScreen(repository) } }
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = Color(0xFF123F5A),
+                    secondary = Color(0xFF087F83),
+                    background = Color.White,
+                    surface = Color.White,
+                    onSurface = Color(0xFF173247),
+                ),
+            ) { BillingScreen(repository) }
+        }
     }
 }
 
@@ -83,9 +98,15 @@ private fun BillingScreen(repository: BillingRepository) {
     Scaffold(bottomBar = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             HorizontalDivider()
-            Text("Developer: www.svanamsofts.com", style = MaterialTheme.typography.labelMedium)
-            Text("Vijayapur", style = MaterialTheme.typography.labelMedium)
-            Text("6360953674", style = MaterialTheme.typography.labelMedium)
+            Text(
+                "Developer: www.svanamsofts.com | Vijayapur | 6360953674",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                fontSize = 9.sp,
+                maxLines = 1,
+                softWrap = false,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).padding(16.dp)) {
@@ -151,19 +172,32 @@ private fun BillingScreen(repository: BillingRepository) {
                     },
                 )
             } else {
-                Text("KUBERR KIRANA", style = MaterialTheme.typography.headlineSmall)
-                Text("ಹೊಸ ಬಿಲ್  ·  New bill", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(shopName, { shopName = it }, label = { Text("Shop name on receipt") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "KUBERR KIRANA",
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                OutlinedTextField(
+                    value = shopName,
+                    onValueChange = { shopName = it },
+                    label = { Text("Shop name") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center),
+                    singleLine = true,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         bill = Bill()
                         shopName = "KUBERR KIRANA"
                         discountText = ""
                         adjustmentText = ""
                         notice = null
-                    }) { Text("New bill") }
+                    }) { Text("New bill", maxLines = 1, softWrap = false) }
                     Box {
-                        TextButton(onClick = { showResume = true }) { Text("Resume (${openBills.size})") }
+                        TextButton(onClick = { showResume = true }) { Text("Resume (${openBills.size})", maxLines = 1, softWrap = false) }
                         DropdownMenu(expanded = showResume, onDismissRequest = { showResume = false }) {
                             openBills.forEach { saved ->
                                 DropdownMenuItem(text = { Text(saved.billNumber) }, onClick = {
@@ -180,16 +214,35 @@ private fun BillingScreen(repository: BillingRepository) {
                         }
                     }
                     Box {
-                        TextButton(onClick = { showHistory = true }) { Text("Bills / reprint") }
+                        TextButton(onClick = { showHistory = true }) { Text("History", maxLines = 1, softWrap = false) }
                         DropdownMenu(expanded = showHistory, onDismissRequest = { showHistory = false }) {
                             history.take(30).forEach { saved ->
                                 DropdownMenuItem(text = { Text("${saved.billNumber} · ${saved.status}") }, onClick = {
                                     showHistory = false
                                     scope.launch {
                                         repository.load(saved.id)?.let { savedBill ->
-                                            bill = savedBill.bill
-                                            shopName = savedBill.header.shopName
-                                            receipt = savedBill.bill.toReceipt(saved.billNumber, savedBill.payments, savedBill.header.createdAt, savedBill.header.shopName)
+                                            runCatching {
+                                                when (savedBill.header.status) {
+                                                    "COMPLETED" -> savedBill.bill.toReceipt(
+                                                        saved.billNumber,
+                                                        savedBill.payments,
+                                                        savedBill.header.createdAt,
+                                                        savedBill.header.shopName,
+                                                    )
+                                                    "OPEN" -> savedBill.bill.toUnpaidDraftReceipt(
+                                                        saved.billNumber,
+                                                        savedBill.header.shopName,
+                                                        savedBill.header.createdAt,
+                                                    )
+                                                    else -> error("Cancelled bills cannot be issued as receipts.")
+                                                }
+                                            }.onSuccess { savedReceipt ->
+                                                bill = savedBill.bill
+                                                shopName = savedBill.header.shopName
+                                                receipt = savedReceipt
+                                            }.onFailure { error ->
+                                                notice = error.message ?: "This bill needs confirmed prices before it can be shared."
+                                            }
                                         }
                                     }
                                 })
@@ -198,91 +251,170 @@ private fun BillingScreen(repository: BillingRepository) {
                         }
                     }
                 }
-                OutlinedTextField(itemName, { itemName = it }, label = { Text("Item name · free text") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                    var expanded by remember { mutableStateOf(false) }
-                    Box {
-                        OutlinedButton(onClick = { expanded = true }) { Text(selectedUnit.label) }
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; expanded = false }) }
+
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF4F8FA))) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("ADD AN ITEM", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                                Text("Manual entry is ready. Voice entry is not available yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedTextField(itemName, { itemName = it }, label = { Text("Item name · free text") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                                    var expanded by remember { mutableStateOf(false) }
+                                    Box {
+                                        OutlinedButton(onClick = { expanded = true }) { Text(selectedUnit.label, maxLines = 1, softWrap = false) }
+                                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                            MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; expanded = false }) }
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(priceText, { priceText = it }, label = { Text("Seller confirmed unit price (₹); blank = required") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                                Button(onClick = {
+                                    val q = quantity.toLongOrNull()
+                                    if (q == null || q <= 0 || itemName.isBlank()) notice = "Enter item wording and a positive whole-number quantity."
+                                    else {
+                                        val price = runCatching { parseRupeesPaise(priceText) }.getOrElse { notice = it.message; return@Button }
+                                        val newLine = BillLine(name = itemName.trim(), quantity = q, unit = selectedUnit)
+                                            .let { if (price == null) it else it.confirmPrice(price) }
+                                        bill = bill.add(newLine)
+                                        val current = bill
+                                        scope.launch { runCatching { repository.save(current, shopName = shopName, details = "Added ${newLine.name}") }.onFailure { notice = "Could not save bill: ${it.message}" } }
+                                        itemName = ""; priceText = ""
+                                        notice = if (price == null) "Item saved; price required before checkout." else "Item saved."
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Add item", maxLines = 1, softWrap = false) }
+                            }
                         }
                     }
-                }
-                OutlinedTextField(priceText, { priceText = it }, label = { Text("Seller confirmed unit price (₹); blank = required") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                Button(onClick = {
-                    val q = quantity.toLongOrNull()
-                    if (q == null || q <= 0 || itemName.isBlank()) notice = "Enter item wording and a positive whole-number quantity."
-                    else {
-                        val price = runCatching { parseRupeesPaise(priceText) }.getOrElse { notice = it.message; return@Button }
-                        val newLine = BillLine(name = itemName.trim(), quantity = q, unit = selectedUnit)
-                            .let { if (price == null) it else it.confirmPrice(price) }
-                        bill = bill.add(newLine)
-                        val current = bill
-                        scope.launch { runCatching { repository.save(current, shopName = shopName, details = "Added ${newLine.name}") }.onFailure { notice = "Could not save bill: ${it.message}" } }
-                        itemName = ""; priceText = ""
-                        notice = if (price == null) "Item saved; price required before checkout." else "Item saved."
+                    item {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("DISCOUNT & ADJUSTMENT", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(discountText, { discountText = it }, label = { Text("Discount (₹)") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                                    OutlinedTextField(adjustmentText, { adjustmentText = it }, label = { Text("Adjustment / return (₹)") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                                }
+                                OutlinedButton(onClick = {
+                                    val discount = runCatching { parseRupeesPaise(discountText) ?: 0L }.getOrElse { notice = it.message; return@OutlinedButton }
+                                    val adjustment = runCatching { parseSignedRupeesPaise(adjustmentText) }.getOrElse { notice = it.message; return@OutlinedButton }
+                                    runCatching {
+                                        require(discount <= bill.subtotalPaise) { "Discount cannot exceed currently priced subtotal" }
+                                        bill.copy(discountPaise = discount, adjustmentPaise = adjustment)
+                                    }.onSuccess { changed ->
+                                        bill = changed
+                                        scope.launch { runCatching { repository.save(changed, shopName = shopName, details = "Totals adjusted") }.onFailure { notice = it.message } }
+                                        notice = "Bill totals saved."
+                                    }.onFailure { notice = it.message }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Apply discount and adjustment", maxLines = 1, softWrap = false) }
+                            }
+                        }
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Add item") }
-
-                OutlinedTextField(discountText, { discountText = it }, label = { Text("Discount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                OutlinedTextField(adjustmentText, { adjustmentText = it }, label = { Text("Adjustment / return (+ or − ₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                Button(onClick = {
-                    val discount = runCatching { parseRupeesPaise(discountText) ?: 0L }.getOrElse { notice = it.message; return@Button }
-                    val adjustment = runCatching { parseSignedRupeesPaise(adjustmentText) }.getOrElse { notice = it.message; return@Button }
-                    runCatching {
-                        require(discount <= bill.subtotalPaise) { "Discount cannot exceed currently priced subtotal" }
-                        bill.copy(discountPaise = discount, adjustmentPaise = adjustment)
-                    }.onSuccess { changed ->
-                        bill = changed
-                        scope.launch { runCatching { repository.save(changed, shopName = shopName, details = "Totals adjusted") }.onFailure { notice = it.message } }
-                        notice = "Bill totals saved."
-                    }.onFailure { notice = it.message }
-                }) { Text("Save totals") }
-
-                notice?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 4.dp)) }
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                LazyColumn(Modifier.weight(1f)) {
-                    items(bill.lines, key = { it.lineId }) { line ->
-                        ListItem(
-                            headlineContent = { Text(line.name) },
-                            supportingContent = { Text("${line.quantity} ${line.unit.label} · ${line.amountPaise?.formatRupees() ?: "PRICE REQUIRED"}") },
-                            trailingContent = {
-                                Row {
-                                    TextButton(onClick = { editLine = line }) { Text("Edit") }
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("ITEMS", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Spacer(Modifier.weight(1f))
+                            Text("${bill.lines.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    itemsIndexed(bill.lines, key = { _, line -> line.lineId }) { index, line ->
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF7FAFC))) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("#${index + 1}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(line.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text("Quantity  ${line.quantity} ${line.unit.label}", style = MaterialTheme.typography.bodyMedium)
+                                Text("Unit price  ${line.unitPricePaise?.formatRupees() ?: "PRICE REQUIRED"}", style = MaterialTheme.typography.bodyMedium)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Line amount", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.weight(1f))
+                                    Text(line.amountPaise?.formatRupees() ?: "PRICE REQUIRED", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = { editLine = line }) { Text("Edit", maxLines = 1, softWrap = false) }
                                     TextButton(onClick = {
                                         runCatching { bill.remove(line.lineId) }.onSuccess { updated ->
                                             bill = updated
                                             scope.launch { runCatching { repository.save(updated, shopName = shopName, eventType = "ITEM_REMOVED", details = "Removed ${line.name}", lineId = line.lineId) }.onFailure { notice = it.message } }
                                         }.onFailure { notice = it.message ?: "Cannot remove item with current discount/adjustment." }
-                                    }) { Text("Remove") }
+                                    }) { Text("Remove", maxLines = 1, softWrap = false) }
                                 }
-                            },
-                        )
+                            }
+                        }
                     }
-                }
-                if (bill.removedLines.isNotEmpty()) {
-                    Text("Removed items", style = MaterialTheme.typography.titleSmall)
-                    bill.removedLines.forEach { removed ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${removed.name} · ${removed.quantity} ${removed.unit.label}")
-                            TextButton(onClick = {
-                                runCatching { bill.restore(removed.lineId) }.onSuccess { updated ->
-                                    bill = updated
-                                    scope.launch {
-                                        runCatching {
-                                            repository.save(updated, shopName = shopName, eventType = "ITEM_RESTORED", details = "Restored ${removed.name}", lineId = removed.lineId)
-                                        }.onFailure { notice = "Could not restore item: ${it.message}" }
-                                    }
-                                    notice = "Item restored. Confirm its price before checkout if needed."
-                                }.onFailure { notice = it.message ?: "Could not restore item." }
-                            }) { Text("Restore") }
+                    if (bill.removedLines.isNotEmpty()) {
+                        item { Text("REMOVED ITEMS", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary) }
+                        items(bill.removedLines, key = { "removed-${it.lineId}" }) { removed ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${removed.name} · ${removed.quantity} ${removed.unit.label}", modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        runCatching { bill.restore(removed.lineId) }.onSuccess { updated ->
+                                            bill = updated
+                                            scope.launch {
+                                                runCatching {
+                                                    repository.save(updated, shopName = shopName, eventType = "ITEM_RESTORED", details = "Restored ${removed.name}", lineId = removed.lineId)
+                                                }.onFailure { notice = "Could not restore item: ${it.message}" }
+                                            }
+                                            notice = "Item restored. Confirm its price before checkout if needed."
+                                        }.onFailure { notice = it.message ?: "Could not restore item." }
+                                    }) { Text("Restore", maxLines = 1, softWrap = false) }
+                                }
+                            }
                         }
                     }
                 }
-                Text("Subtotal ${bill.subtotalPaise.formatRupees()} · Discount ${bill.discountPaise.formatRupees()}", style = MaterialTheme.typography.titleMedium)
-                Text("Payable ${bill.payablePaise?.formatRupees() ?: "PRICE REQUIRED"} · ${bill.lines.count { it.priceStatus == PriceStatus.PRICE_REQUIRED }} item(s) need price")
-                Button(onClick = { checkoutOpen = true }, enabled = bill.lines.isNotEmpty() && bill.payablePaise != null, modifier = Modifier.fillMaxWidth()) { Text("Checkout") }
+
+                notice?.let { message ->
+                    Text(message, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 4.dp))
+                }
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF3F6))) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text("BILL TOTAL", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                        Text(
+                            bill.payablePaise?.formatRupees() ?: "PRICE REQUIRED",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text("Subtotal ${bill.subtotalPaise.formatRupees()} · Discount ${bill.discountPaise.formatRupees()} · Adjustment ${bill.adjustmentPaise.toSignedRupeesText()}", style = MaterialTheme.typography.bodySmall)
+                        if (bill.lines.any { it.priceStatus == PriceStatus.PRICE_REQUIRED }) {
+                            Text("${bill.lines.count { it.priceStatus == PriceStatus.PRICE_REQUIRED }} item(s) need a seller-confirmed price", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (bill.lines.isEmpty()) notice = "Add an item before saving the bill."
+                            else scope.launch {
+                                runCatching { repository.save(bill, shopName = shopName, details = "Draft saved") }
+                                    .onSuccess { notice = "Bill saved on this device." }
+                                    .onFailure { notice = it.message ?: "Could not save bill." }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("SAVE BILL", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                runCatching {
+                                    val draft = bill.toUnpaidDraftReceipt("DRAFT-${bill.id.take(8).uppercase()}", shopName)
+                                    shareReceipt(context, draft, null)
+                                }.onFailure { notice = it.message ?: "Could not open bill sharing." }
+                            }
+                        },
+                        enabled = bill.lines.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                    ) { Text("WHATSAPP SHARE", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                }
+                Button(
+                    onClick = { checkoutOpen = true },
+                    enabled = bill.lines.isNotEmpty() && bill.payablePaise != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Checkout", maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -434,13 +566,6 @@ private fun Receipt.toDisplayString(): String = buildString {
     appendLine("Thank you!")
     append("Developer: www.svanamsofts.com | Vijayapur | 6360953674")
 }
-
-private fun Bill.toReceipt(number: String, payments: List<Payment>, timestamp: Long? = null, shopName: String = "KUBERR KIRANA") = Receipt(
-    shopName = shopName, billNumber = number, dateTime = timestamp?.let(::receiptTime) ?: currentReceiptTime(),
-    items = lines.map { ReceiptItem(it.name, it.quantity, it.unit.label, it.unitPricePaise, it.amountPaise) },
-    subtotalPaise = subtotalPaise, discountPaise = discountPaise, adjustmentPaise = adjustmentPaise,
-    totalPaise = payablePaise ?: 0, payments = payments,
-)
 
 private suspend fun shareReceipt(context: android.content.Context, receipt: Receipt, customerPhone: String?) {
     val file = withContext(Dispatchers.IO) { ReceiptPdf.create(context, receipt) }

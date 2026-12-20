@@ -9,6 +9,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiptPdfTest {
+    @Test fun refusesToCreatePdfForAnUnpricedItem() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val receipt = Receipt(
+            shopName = "Shop", billNumber = "KC-PDF-UNPRICED", dateTime = "20 Dec 2026",
+            items = listOf(ReceiptItem("Salt", 1, "packet", null, null)),
+            subtotalPaise = 0, discountPaise = 0, adjustmentPaise = 0, totalPaise = 0,
+            payments = emptyList(),
+        )
+
+        val failure = runCatching { ReceiptPdf.create(context, receipt) }.exceptionOrNull()
+
+        assertEquals("Confirm a seller price for Salt before creating the receipt.", failure?.message)
+    }
+
     @Test fun createsShareablePdfWithFooterAndMultilingualContent() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val receipt = Receipt(

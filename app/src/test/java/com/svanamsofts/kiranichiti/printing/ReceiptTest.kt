@@ -2,11 +2,75 @@ package com.svanamsofts.kiranichiti.printing
 
 import com.svanamsofts.kiranichiti.billing.Payment
 import com.svanamsofts.kiranichiti.billing.PaymentMode
+import com.svanamsofts.kiranichiti.billing.Bill
+import com.svanamsofts.kiranichiti.billing.BillLine
+import com.svanamsofts.kiranichiti.billing.MeasureUnit
+import com.svanamsofts.kiranichiti.billing.prepareCheckout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiptTest {
+    @Test fun unpricedDraftCannotBecomeAShareableReceipt() {
+        val bill = Bill().add(BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM))
+
+        val failure = runCatching { bill.toUnpaidDraftReceipt("DRAFT-1") }.exceptionOrNull()
+
+        assertEquals("Confirm a seller price for Rice before sharing the receipt.", failure?.message)
+    }
+
+    @Test fun pricedUnpaidDraftShowsTotalAndFullAmountDue() {
+        val bill = Bill().add(BillLine(name = "Rice", quantity = 2, unit = MeasureUnit.KILOGRAM).confirmPrice(250))
+
+        val receipt = bill.toUnpaidDraftReceipt("DRAFT-2")
+        val text = receipt.toText(48)
+
+        assertEquals(500L, receipt.totalPaise)
+        assertEquals(0L, receipt.receivedPaise)
+        assertEquals(500L, receipt.balanceDuePaise)
+        assertTrue(text.contains("TOTAL: ₹5.00"))
+        assertTrue(text.contains("Amount received: ₹0.00"))
+        assertTrue(text.contains("Balance due: ₹5.00"))
+    }
+
+    @Test fun paidBillReceiptShowsCollectedAndCreditAmounts() {
+        val bill = Bill().add(BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM).confirmPrice(1_000))
+        val fullyPaid = bill.toReceipt("KC-PAID", listOf(Payment(PaymentMode.CASH, 1_000)))
+        val checkout = prepareCheckout(bill, listOf(Payment(PaymentMode.CASH, 600)), allowCredit = true)
+
+        val receipt = bill.toReceipt("KC-3", checkout.paymentsToSave)
+
+        assertEquals(1_000L, fullyPaid.receivedPaise)
+        assertEquals(0L, fullyPaid.balanceDuePaise)
+        assertEquals(1_000L, receipt.totalPaise)
+        assertEquals(600L, receipt.receivedPaise)
+        assertEquals(400L, receipt.balanceDuePaise)
+        val text = receipt.toText(32)
+        assertTrue(text.contains("Amount received: ₹6.00"))
+        assertTrue(text.contains("Balance due: ₹4.00"))
+    }
+
+    @Test fun receiptCannotBypassExistingCheckoutPriceRequirement() {
+        val bill = Bill().add(BillLine(name = "Salt", quantity = 1, unit = MeasureUnit.PACKET))
+
+        assertEquals(null, bill.payablePaise)
+        assertTrue(runCatching { prepareCheckout(bill, emptyList(), allowCredit = true) }.isFailure)
+        assertTrue(runCatching { bill.toUnpaidDraftReceipt("DRAFT-4") }.isFailure)
+    }
+
+    @Test fun receiptRenderingRefusesMissingPriceInsteadOfPrintingZero() {
+        val unpriced = sample().copy(
+            items = listOf(ReceiptItem("Salt", 1, "packet", null, null)),
+            subtotalPaise = 0,
+            totalPaise = 0,
+            payments = emptyList(),
+        )
+
+        val failure = runCatching { unpriced.toText(32) }.exceptionOrNull()
+
+        assertEquals("Confirm a seller price for Salt before creating the receipt.", failure?.message)
+    }
+
     @Test fun footerIsFinalContentForBothPaperWidths() {
         val receipt = sample()
         val footer = "Developer: www.svanamsofts.com | Vijayapur | 6360953674"
@@ -19,17 +83,16 @@ class ReceiptTest {
         }
     }
 
-    @Test fun receiptKeepsKannadaHindiEnglishAndPriceRequiredText() {
+    @Test fun receiptKeepsKannadaHindiAndEnglishText() {
         val multilingual = sample().copy(items = listOf(
-            ReceiptItem("ಅಕ್ಕಿ", 1, "kg", 250, 250),
-            ReceiptItem("चावल", 1, "kg", 250, 250),
-            ReceiptItem("Rice", 1, "kg", null, null),
+            ReceiptItem("ಅಕ್ಕಿ", 1, "kg", 100, 100),
+            ReceiptItem("चावल", 1, "kg", 100, 100),
+            ReceiptItem("Rice", 1, "kg", 150, 150),
         ))
         val text = multilingual.toText(32)
         assertTrue(text.contains("ಅಕ್ಕಿ"))
         assertTrue(text.contains("चावल"))
         assertTrue(text.contains("Rice"))
-        assertTrue(text.contains("PRICE REQUIRED"))
     }
 
     private fun sample() = Receipt(

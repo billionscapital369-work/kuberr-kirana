@@ -1,7 +1,9 @@
 package com.svanamsofts.kiranichiti.printing
 
+import com.svanamsofts.kiranichiti.billing.Bill
 import com.svanamsofts.kiranichiti.billing.Payment
 import com.svanamsofts.kiranichiti.billing.PaymentMode
+import com.svanamsofts.kiranichiti.billing.PriceStatus
 import java.text.DateFormat
 import java.math.BigDecimal
 import java.util.Date
@@ -29,8 +31,66 @@ data class Receipt(
     val balanceDuePaise: Long get() = payments.filter { it.mode == PaymentMode.CREDIT }.fold(0L) { total, payment -> Math.addExact(total, payment.amountPaise) }
 }
 
+fun Bill.toReceipt(
+    billNumber: String,
+    payments: List<Payment>,
+    timestamp: Long? = null,
+    shopName: String = "KUBERR KIRANA",
+): Receipt {
+    require(lines.isNotEmpty()) { "Add an item before creating a receipt." }
+    val totalPaise = requireReceiptTotalPaise()
+    return Receipt(
+        shopName = shopName,
+        billNumber = billNumber,
+        dateTime = timestamp?.let(::receiptTime) ?: currentReceiptTime(),
+        items = lines.map { ReceiptItem(it.name, it.quantity, it.unit.label, it.unitPricePaise, it.amountPaise) },
+        subtotalPaise = subtotalPaise,
+        discountPaise = discountPaise,
+        adjustmentPaise = adjustmentPaise,
+        totalPaise = totalPaise,
+        payments = payments,
+    ).also { receipt ->
+        val recordedPayments = receipt.payments.fold(0L) { total, payment -> Math.addExact(total, payment.amountPaise) }
+        require(recordedPayments == totalPaise) { "Receipt payments and balance must match its total." }
+    }
+}
+
+fun Bill.toUnpaidDraftReceipt(
+    billNumber: String,
+    shopName: String = "KUBERR KIRANA",
+    timestamp: Long? = null,
+): Receipt {
+    val totalPaise = requireReceiptTotalPaise()
+    val unpaidBalance = if (totalPaise > 0) listOf(Payment(PaymentMode.CREDIT, totalPaise)) else emptyList()
+    return toReceipt(billNumber = billNumber, payments = unpaidBalance, timestamp = timestamp, shopName = shopName)
+}
+
+private fun Bill.requireReceiptTotalPaise(): Long = payablePaise ?: run {
+    val item = lines.firstOrNull { it.priceStatus == PriceStatus.PRICE_REQUIRED || it.unitPricePaise == null }
+    throw IllegalArgumentException(
+        item?.let { "Confirm a seller price for ${it.name} before sharing the receipt." }
+            ?: "Confirm seller prices for all items before sharing the receipt.",
+    )
+}
+
 fun Receipt.toText(columns: Int): String {
     require(columns in 24..64)
+    require(items.isNotEmpty()) { "Add an item before creating a receipt." }
+    require(discountPaise >= 0 && discountPaise <= subtotalPaise) { "Receipt discount is invalid." }
+    val itemSubtotal = items.fold(0L) { subtotal, item ->
+        val unitPrice = item.unitPricePaise
+            ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating the receipt.")
+        val lineAmount = item.amountPaise
+            ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating the receipt.")
+        require(item.quantity > 0 && unitPrice >= 0) { "Receipt price is invalid for ${item.name}." }
+        require(lineAmount == Math.multiplyExact(item.quantity, unitPrice)) { "Receipt line amount is invalid for ${item.name}." }
+        Math.addExact(subtotal, lineAmount)
+    }
+    require(itemSubtotal == subtotalPaise) { "Receipt subtotal does not match its item prices." }
+    val calculatedTotal = Math.addExact(Math.subtractExact(subtotalPaise, discountPaise), adjustmentPaise)
+    require(calculatedTotal >= 0 && calculatedTotal == totalPaise) { "Receipt total does not match its bill amounts." }
+    val recordedPayments = payments.fold(0L) { total, payment -> Math.addExact(total, payment.amountPaise) }
+    require(recordedPayments == totalPaise) { "Receipt payments and balance must match its total." }
     val content = mutableListOf<String>()
     content += "KUBERR KIRANA"
     if (shopName.isNotBlank() && shopName != "KUBERR KIRANA") content += shopName
