@@ -29,6 +29,12 @@ jobs:
         run: ./gradlew testDebugUnitTest
       - name: Build debug APK
         run: ./gradlew assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kuberr-kirana-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
       - name: Run connected Android tests in emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -37,9 +43,3 @@ jobs:
           target: google_apis
           disk-size: 5G
           script: ./gradlew connectedDebugAndroidTest
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: kuberr-kirana-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
