@@ -27,6 +27,12 @@ class BillingScreenTest {
         composeRule.onNodeWithText("WHATSAPP SHARE").assertIsDisplayed()
     }
 
+    @Test fun HindiVoiceActionIsAvailableAndOldPlaceholderIsAbsent() {
+        composeRule.onNodeWithText("New bill").performClick()
+        composeRule.onNodeWithText("Record Hindi").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Voice entry is not available yet in the app.").assertCountEquals(0)
+    }
+
     @Test fun editedVoiceTranscriptNeedsExplicitConfirmationAndAddsUnpricedFreeText() {
         composeRule.onNodeWithText("New bill").performClick()
         composeRule.onNodeWithText("Editable Hindi transcript").performScrollTo().performTextInput("add two kg Sugar")

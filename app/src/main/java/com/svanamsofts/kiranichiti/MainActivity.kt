@@ -313,7 +313,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         onClick = {
                                             if (voiceListening) {
                                                 runCatching { voiceSession.stopListening() }
-                                                    .onFailure { voiceMessage = it.message ?: "Could not stop recording." }
+                                                    .onFailure { voiceMessage = VoiceCaptureMessages.RECORDING_FAILED }
                                                 voiceListening = false
                                             } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                                 voiceMessage = null
@@ -750,7 +750,13 @@ private fun startOfflineHindiRecording(
             setMessage("Hindi voice is being processed on this device.")
         }.onFailure { error ->
             setListening(false)
-            setMessage(error.message ?: "Hindi voice recognition is unavailable. Retry or enter the item manually.")
+            setMessage(
+                when (error) {
+                    is SecurityException -> VoiceCaptureMessages.MICROPHONE_PERMISSION_DENIED
+                    is IllegalStateException -> error.message?.takeIf(String::isNotBlank) ?: VoiceCaptureMessages.RECORDING_FAILED
+                    else -> VoiceCaptureMessages.RECORDING_FAILED
+                },
+            )
         }
     }
 }

@@ -3,8 +3,26 @@ package com.svanamsofts.kiranichiti.voice
 object VoiceCaptureMessages {
     const val MICROPHONE_PERMISSION_DENIED =
         "Microphone access was not allowed. Voice billing needs microphone permission; manual item entry is still available."
+    const val MODEL_MISSING =
+        "The bundled Hindi speech model is missing. Reinstall KUBERR KIRANA or continue with manual entry."
+    const val MODEL_INSTALL_FAILED =
+        "The Hindi speech model could not be installed or is incomplete. Check free storage, reinstall KUBERR KIRANA, and retry."
+    const val MODEL_INITIALIZATION_FAILED =
+        "The Hindi speech model could not initialize. Reinstall KUBERR KIRANA and retry; manual entry is still available."
+    const val RECORDING_FAILED =
+        "Hindi voice recording could not start or was interrupted. Check microphone access and retry, or enter the item manually."
     const val RECOGNITION_FAILED =
-        "Could not record or recognize speech. Check microphone access and retry."
+        "On-device Hindi speech recognition failed. Retry or enter the item manually."
     const val NO_CLEAR_SPEECH =
         "No clear speech was detected. Retry or enter the item manually."
+
+    fun recordingFailure(error: Throwable): String = when (error) {
+        is SecurityException -> MICROPHONE_PERMISSION_DENIED
+        else -> RECORDING_FAILED
+    }
+
+    fun recognitionFailure(error: Throwable): String = when (error) {
+        is SecurityException -> MICROPHONE_PERMISSION_DENIED
+        else -> RECOGNITION_FAILED
+    }
 }

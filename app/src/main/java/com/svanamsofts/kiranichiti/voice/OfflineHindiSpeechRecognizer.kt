@@ -32,13 +32,20 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
 
     override suspend fun prepare() = withContext(Dispatchers.IO) {
         check(!closed) { "Voice recognition is closed. Reopen the billing screen and retry." }
+        check(isModelAvailable()) { VoiceCaptureMessages.MODEL_MISSING }
         if (model == null) {
             val modelDirectory = installBundledModel()
             check(isCompleteModelDirectory(modelDirectory)) { "Hindi speech model files are incomplete. Reinstall KUBERR KIRANA." }
             synchronized(resourceLock) {
                 check(!closed) { "Voice recognition is closed. Reopen the billing screen and retry." }
                 if (model == null) {
-                    model = Model(modelDirectory.absolutePath)
+                    model = try {
+                        Model(modelDirectory.absolutePath)
+                    } catch (error: Exception) {
+                        throw IllegalStateException(VoiceCaptureMessages.MODEL_INITIALIZATION_FAILED, error)
+                    } catch (error: LinkageError) {
+                        throw IllegalStateException(VoiceCaptureMessages.MODEL_INITIALIZATION_FAILED, error)
+                    }
                 }
             }
         }
@@ -48,9 +55,9 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
         check(!closed) { "Voice recognition is closed." }
         val loadedModel = checkNotNull(model) { "The Hindi speech model is not ready. Retry." }
         check(speechService == null) { "Recording is already active." }
-        val currentRecognizer = Recognizer(loadedModel, SAMPLE_RATE_HZ.toFloat())
-        recognizer = currentRecognizer
         try {
+            val currentRecognizer = Recognizer(loadedModel, SAMPLE_RATE_HZ.toFloat())
+            recognizer = currentRecognizer
             val service = SpeechService(currentRecognizer, SAMPLE_RATE_HZ.toFloat())
             speechService = service
             val started = service.startListening(object : RecognitionListener {
@@ -67,7 +74,7 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
                     Log.w(TAG, "On-device Hindi recognition failed", exception)
                     releaseCapture(cancel = true)
                     releaseModelResources()
-                    listener.onRecognitionError(VoiceCaptureMessages.RECOGNITION_FAILED)
+                    listener.onRecognitionError(VoiceCaptureMessages.recognitionFailure(exception))
                 }
                 override fun onTimeout() {
                     releaseCapture(cancel = true)
@@ -79,7 +86,11 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
         } catch (error: Exception) {
             releaseCapture(cancel = true)
             releaseModelResources()
-            throw error
+            throw IllegalStateException(VoiceCaptureMessages.recordingFailure(error), error)
+        } catch (error: LinkageError) {
+            releaseCapture(cancel = true)
+            releaseModelResources()
+            throw IllegalStateException(VoiceCaptureMessages.RECORDING_FAILED, error)
         }
     }
 
@@ -164,7 +175,7 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
             return root
         } catch (error: Exception) {
             temporary.deleteRecursively()
-            throw IllegalStateException("Could not install the bundled Hindi speech model. Free local storage and retry.", error)
+            throw IllegalStateException(VoiceCaptureMessages.MODEL_INSTALL_FAILED, error)
         }
     }
 
