@@ -1,0 +1,18 @@
+KUBERR KIRANA third-party speech components
+
+Vosk Android API 0.3.70
+Copyright Alpha Cephei Inc. Licensed under the Apache License, Version 2.0.
+Source: https://github.com/alphacep/vosk-api
+
+vosk-model-small-hi-0.22
+Copyright Alpha Cephei Inc. Licensed under the Apache License, Version 2.0.
+Source and model information: https://alphacephei.com/vosk/models
+The unmodified model archive is bundled as vosk-model-small-hi-0.22.zip.
+
+Java Native Access (JNA) 5.13.0
+Copyright JNA contributors. Licensed under either the Apache License, Version 2.0,
+or GNU Lesser General Public License, version 2.1 or later, at the distributor's
+choice. This application uses JNA under Apache License 2.0.
+Source: https://github.com/java-native-access/jna
+
+The full Apache License, Version 2.0, is in LICENSE-APACHE-2.0.txt.

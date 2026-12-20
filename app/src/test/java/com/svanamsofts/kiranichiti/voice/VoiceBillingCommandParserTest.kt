@@ -1,0 +1,112 @@
+package com.svanamsofts.kiranichiti.voice
+
+import com.svanamsofts.kiranichiti.billing.Bill
+import com.svanamsofts.kiranichiti.billing.BillLine
+import com.svanamsofts.kiranichiti.billing.MeasureUnit
+import com.svanamsofts.kiranichiti.billing.PriceStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VoiceBillingCommandParserTest {
+    @Test fun onlyHindiModelIsMarkedAvailableAndUrduIsNotListed() {
+        assertEquals(
+            listOf(OfflineSpeechModels.HINDI_VOSK_ID),
+            OfflineSpeechModels.all.filter { it.availableOffline }.map { it.id },
+        )
+        assertTrue(OfflineSpeechModels.all.none { "urdu" in it.displayName.lowercase() })
+        assertTrue(OfflineSpeechModels.all.none { SpeechLanguage.MIXED_HI_KN_EN in it.languages })
+        assertFalse(OfflineSpeechModels.find("indicconformer-kn")!!.availableOffline)
+        assertEquals(44_458_845L, OfflineSpeechModels.find(OfflineSpeechModels.HINDI_VOSK_ID)!!.archiveBytes)
+    }
+
+    @Test fun hindiQuantityAndUnitProduceFreeTextAddCommand() {
+        val command = VoiceBillingCommandParser.parse("दो किलो चीनी डालो") as VoiceBillingCommand.AddItem
+
+        assertEquals("चीनी", command.name)
+        assertEquals(2L, command.quantity)
+        assertEquals(MeasureUnit.KILOGRAM, command.unit)
+    }
+
+    @Test fun englishPacketAndOilPhrasesAreUnderstood() {
+        val tea = VoiceBillingCommandParser.parse("Give five packets of Tea") as VoiceBillingCommand.AddItem
+        val oil = VoiceBillingCommandParser.parse("One litre of Oil") as VoiceBillingCommand.AddItem
+
+        assertEquals("Tea", tea.name)
+        assertEquals(5L, tea.quantity)
+        assertEquals(MeasureUnit.PACKET, tea.unit)
+        assertEquals("Oil", oil.name)
+        assertEquals(1L, oil.quantity)
+        assertEquals(MeasureUnit.LITRE, oil.unit)
+    }
+
+    @Test fun hindiDigitsAndMixedWordsAreParsedWithoutPrice() {
+        val command = VoiceBillingCommandParser.parse("Add ३ packet Dhoop") as VoiceBillingCommand.AddItem
+        val bill = applyConfirmedVoiceCommand(Bill(), command)
+
+        assertEquals("Dhoop", bill.lines.single().name)
+        assertEquals(command.transcript, bill.lines.single().originalSpokenText)
+        assertEquals(3L, bill.lines.single().quantity)
+        assertEquals(PriceStatus.PRICE_REQUIRED, bill.lines.single().priceStatus)
+        assertNull(bill.payablePaise)
+    }
+
+    @Test fun previousItemActionsRequireReviewAndResolveTheLatestLine() {
+        val change = VoiceBillingCommandParser.parse("Change the previous item's quantity to three")
+        assertEquals(VoiceBillingCommand.SetPreviousQuantity(3), change)
+
+        val first = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM)
+        val second = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
+        val bill = Bill().add(first).add(second)
+        val preview = previewVoiceCommand(bill, change)
+        assertTrue(preview.summary.contains("Tea"))
+        val changed = applyConfirmedVoiceCommand(bill, change)
+        assertEquals(1L, changed.lines.first().quantity)
+        assertEquals(3L, changed.lines.last().quantity)
+
+        val removed = applyConfirmedVoiceCommand(bill, VoiceBillingCommandParser.parse("Remove the previous item"))
+        assertEquals("Tea", removed.removedLines.single().name)
+        val restored = applyConfirmedVoiceCommand(removed, VoiceBillingCommandParser.parse("Restore the previous item"))
+        assertEquals(listOf("Rice", "Tea"), restored.lines.map { it.name })
+    }
+
+    @Test fun hindinaMeansPreviousAndAmbiguousReferenceDoesNotExecute() {
+        assertEquals(
+            VoiceBillingCommand.SetPreviousQuantity(3),
+            VoiceBillingCommandParser.parse("hindina item quantity three"),
+        )
+        assertTrue(VoiceBillingCommandParser.parse("mundina item") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("previous item") is VoiceBillingCommand.Clarify)
+        assertTrue(previewVoiceCommand(Bill(), VoiceBillingCommand.RemovePrevious).command is VoiceBillingCommand.Clarify)
+        assertEquals(
+            VoiceBillingCommand.SetPreviousQuantity(3),
+            VoiceBillingCommandParser.parse("ಹಿಂದಿನ item ಪ್ರಮಾಣ ೩"),
+        )
+    }
+
+    @Test fun unknownItemTextRemainsFreeTextAndUnstatedUnitNeedsClarification() {
+        val command = VoiceBillingCommandParser.parse("add two packets of Kallu") as VoiceBillingCommand.AddItem
+        val bill = applyConfirmedVoiceCommand(Bill(), command)
+
+        assertEquals("Kallu", bill.lines.single().name)
+        assertNull(bill.lines.single().unitPricePaise)
+        assertFalse(bill.hasRequiredPrices)
+        assertTrue(VoiceBillingCommandParser.parse("add two sugar") is VoiceBillingCommand.Clarify)
+    }
+
+    @Test fun editedTranscriptIsParsedAgainRatherThanApplyingStaleInterpretation() {
+        val first = VoiceBillingCommandParser.parse("add two kg sugar")
+        val edited = VoiceBillingCommandParser.parse("add five kg sugar")
+
+        assertEquals(2L, (first as VoiceBillingCommand.AddItem).quantity)
+        assertEquals(5L, (edited as VoiceBillingCommand.AddItem).quantity)
+    }
+
+    @Test fun fractionalQuantitiesAskForClarificationInsteadOfBecomingWholeNumbers() {
+        assertTrue(VoiceBillingCommandParser.parse("1.5 kg rice") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("डेढ़ किलो चावल") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("ಅರ್ಧ ಕಿಲೋ ಅಕ್ಕಿ") is VoiceBillingCommand.Clarify)
+    }
+}

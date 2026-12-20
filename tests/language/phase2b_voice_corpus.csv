@@ -1,0 +1,26 @@
+test_id,language_mix,spoken_sentence,expected_transcript,expected_item_name,expected_quantity,expected_unit,expected_intent,parser_expectation,actual_recognition,outcome,validation_status,notes
+HI-ADD-01,hi,दो किलो चीनी दे दो,,,,,ADD_ITEM,parser covered,,,NEEDS_LOCAL_VALIDATION,Written seed only; Hindi ASR not evaluated on this phrase
+HI-ADD-02,hi,पाँच पैकेट चाय देना,,,,,ADD_ITEM,parser covered,,,NEEDS_LOCAL_VALIDATION,Written seed only
+HI-ADD-03,hi,एक लीटर तेल,,,,,ADD_ITEM,parser covered,,,NEEDS_LOCAL_VALIDATION,Written seed only
+HI-DIALECT-01,hi-mw,"भाया, एक किलो गुड़ देजो",,,,,ADD_ITEM,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Marwari-influenced wording; local speaker review required
+HI-DIALECT-02,hi-mw,दो पाव बेसन देजो,,,,,ADD_ITEM,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Dialect and local unit use need review
+HI-FRACTION-01,hi,डेढ़ किलो चावल,,,,,ADD_ITEM,clarify fractional quantity,,,NEEDS_LOCAL_VALIDATION,Current integer quantity billing model cannot represent 1.5 kg
+HI-FRACTION-02,hi-en,1.5 kg rice,,,,,ADD_ITEM,clarify fractional quantity,,,NEEDS_LOCAL_VALIDATION,Must not parse as 1 kg
+KN-ADD-01,kn,ಒಂದು ಲೀಟರ್ ಎಣ್ಣೆ ಕೊಡಿ,,,,,ADD_ITEM,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Vijayapura/North Karnataka speaker review required
+KN-ADD-02,kn,ಐದು ಪ್ಯಾಕೆಟ್ ಚಹಾ ಕೊಡಿ,,,,,ADD_ITEM,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Written seed only
+KN-DIALECT-01,kn,ಒಂದು ಕಿಲೋ ಬೆಲ್ಲ ಕೊಡಿ,,,,,ADD_ITEM,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Local vocabulary/pronunciation review required
+KN-FRACTION-01,kn,ಅರ್ಧ ಕಿಲೋ ಅಕ್ಕಿ,,,,,ADD_ITEM,clarify fractional quantity,,,NEEDS_LOCAL_VALIDATION,Current integer quantity billing model cannot represent half kilo
+KN-REF-01,kn-en,Hindina item quantity mooru ಮಾಡಿ,,,,,SET_PREVIOUS_QUANTITY,clarify until full phrase is understood,,,NEEDS_LOCAL_VALIDATION,Hindina means previous; must never be changed to next
+KN-REF-02,kn,ಹಿಂದಿನ ವಸ್ತುವಿನ ಪ್ರಮಾಣ ಮೂರು,,,,,SET_PREVIOUS_QUANTITY,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Previous-item command; confirmation required
+KN-REF-03,kn,ಹಿಂದಿನ ವಸ್ತು ತೆಗೆದುಹಾಕಿ,,,,,REMOVE_PREVIOUS,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Previous-item command; confirmation required
+KN-REF-04,kn-en,Mundina item tegiri,,,,,UNKNOWN,clarify,,,NEEDS_LOCAL_VALIDATION,Mundina means next; never treat it as Hindina/previous
+EN-ADD-01,en,Give five packets of tea,,,,,ADD_ITEM,parser covered,,,NEEDS_LOCAL_VALIDATION,Transcript parser test is not acoustic evidence
+EN-ADD-02,en,Add two kilograms of sugar,,,,,ADD_ITEM,parser covered,,,NEEDS_LOCAL_VALIDATION,Written seed only
+MIX-HI-EN-01,hi-en,दो packet sugar दे दो,,,,,ADD_ITEM,parser covered for reviewed text,,,NEEDS_LOCAL_VALIDATION,Hindi-English code-switch; ASR model coverage unverified
+MIX-HI-EN-02,hi-en,one litre तेल देना,,,,,ADD_ITEM,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Hindi-English code-switch
+MIX-KN-EN-01,kn-en,Rin soap ಮೂರು packet ಕೊಡಿ,,,,,ADD_ITEM,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Kannada-English code-switch
+MIX-TRI-01,hi-kn-en,ಎರಡು packet sugar ಕೊಡಿ,,,,,ADD_ITEM,parser coverage not established,,,NEEDS_LOCAL_VALIDATION,Three-language vocabulary/code-switch coverage unverified
+CORRECT-01,en,Change the previous item's quantity to three,,,,,SET_PREVIOUS_QUANTITY,parser covered,,,NEEDS_LOCAL_VALIDATION,Confirmation required before mutation
+CORRECT-02,hi-en,"नहीं, पाँच packet चाय",,,,,EDIT_TRANSCRIPT,parser covered after seller edit,,,NEEDS_LOCAL_VALIDATION,Seller transcript edit must be reparsed
+AMB-01,hi-en,पिछला वाला तीन कर दो,,,,,UNKNOWN,clarify,,,NEEDS_LOCAL_VALIDATION,Quantity target/unit semantics may be ambiguous
+PRICE-01,hi,दो किलो चीनी दे दो,,,,,ADD_ITEM,PRICE_REQUIRED,,,NEEDS_LOCAL_VALIDATION,No model/parser path may invent a price or bypass checkout guard

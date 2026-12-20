@@ -29,6 +29,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.svanamsofts.kiranichiti.billing.*
 import com.svanamsofts.kiranichiti.database.BillingRepository
 import com.svanamsofts.kiranichiti.database.DatabaseProvider
@@ -39,6 +41,14 @@ import com.svanamsofts.kiranichiti.printing.ReceiptPdf
 import com.svanamsofts.kiranichiti.printing.formatRupees
 import com.svanamsofts.kiranichiti.printing.toReceipt
 import com.svanamsofts.kiranichiti.printing.toUnpaidDraftReceipt
+import com.svanamsofts.kiranichiti.voice.OfflineSpeechRecognizer
+import com.svanamsofts.kiranichiti.voice.OfflineSpeechModels
+import com.svanamsofts.kiranichiti.voice.OfflineSpeechRecognizerFactory
+import com.svanamsofts.kiranichiti.voice.VoiceBillingCommand
+import com.svanamsofts.kiranichiti.voice.VoiceBillingCommandParser
+import com.svanamsofts.kiranichiti.voice.VoiceCaptureMessages
+import com.svanamsofts.kiranichiti.voice.applyConfirmedVoiceCommand
+import com.svanamsofts.kiranichiti.voice.previewVoiceCommand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,6 +92,46 @@ private fun BillingScreen(repository: BillingRepository) {
     var restoredOnLaunch by remember { mutableStateOf(false) }
     var showResume by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var voiceTranscript by remember { mutableStateOf("") }
+    var voicePreview by remember { mutableStateOf<com.svanamsofts.kiranichiti.voice.VoiceCommandPreview?>(null) }
+    var voiceListening by remember { mutableStateOf(false) }
+    var voicePreparing by remember { mutableStateOf(false) }
+    var voiceMessage by remember { mutableStateOf<String?>(null) }
+    val voiceSession = remember(context) {
+        OfflineSpeechRecognizerFactory.create(context.applicationContext, OfflineSpeechModels.HINDI_VOSK_ID, object : OfflineSpeechRecognizer.Listener {
+            override fun onPartialTranscript(text: String) { if (text.isNotBlank()) voiceTranscript = text }
+            override fun onFinalTranscript(text: String) {
+                voiceListening = false
+                if (text.isNotBlank()) voiceTranscript = text
+                else voiceMessage = "No clear speech was detected. Retry or enter the item manually."
+            }
+            override fun onRecognitionError(message: String) {
+                voiceListening = false
+                voiceMessage = message
+            }
+        })
+    }
+    val lifecycle = (context as? ComponentActivity)?.lifecycle
+    DisposableEffect(lifecycle, voiceSession) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && voiceListening) {
+                voiceSession.cancelListening()
+                voiceListening = false
+                voiceMessage = "Recording stopped when KUBERR KIRANA went to the background. Retry if needed."
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycle?.removeObserver(observer)
+            voiceSession.close()
+        }
+    }
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startOfflineHindiRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceMessage = it }) {
+            lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
+        }
+        else voiceMessage = microphonePermissionDeniedMessage()
+    }
 
     LaunchedEffect(openBills) {
         if (!restoredOnLaunch && openBills.isNotEmpty()) {
@@ -257,7 +307,70 @@ private fun BillingScreen(repository: BillingRepository) {
                         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF4F8FA))) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("ADD AN ITEM", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                                Text("Manual entry is ready. Voice entry is not available yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Hindi voice recognition runs on this device. Review and confirm every command.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = {
+                                            if (voiceListening) {
+                                                runCatching { voiceSession.stopListening() }
+                                                    .onFailure { voiceMessage = it.message ?: "Could not stop recording." }
+                                                voiceListening = false
+                                            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                                voiceMessage = null
+                                                voiceTranscript = ""
+                                                startOfflineHindiRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceMessage = it }) {
+                                                    lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
+                                                }
+                                            } else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        },
+                                        enabled = !voicePreparing,
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(if (voiceListening) "Stop recording" else if (voicePreparing) "Preparing Hindi" else "Record Hindi", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            voiceSession.cancelListening()
+                                            voiceListening = false
+                                            voiceTranscript = ""
+                                            voicePreview = null
+                                            voiceMessage = null
+                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                                                startOfflineHindiRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceMessage = it }) {
+                                                    lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
+                                                }
+                                            else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        },
+                                        enabled = !voicePreparing,
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("Clear & retry", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                                }
+                                if (voiceListening) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("●", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                                        Text("Recording on device · tap Stop recording when done", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = voiceTranscript,
+                                    onValueChange = { voiceTranscript = it; voicePreview = null },
+                                    label = { Text("Editable Hindi transcript") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 1,
+                                    maxLines = 3,
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            voicePreview = previewVoiceCommand(bill, VoiceBillingCommandParser.parse(voiceTranscript))
+                                            voiceMessage = null
+                                        },
+                                        enabled = voiceTranscript.isNotBlank(),
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("Review command", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                                    TextButton(onClick = { voiceTranscript = ""; voicePreview = null; voiceMessage = null }, enabled = voiceTranscript.isNotBlank()) {
+                                        Text("Clear", maxLines = 1, softWrap = false)
+                                    }
+                                }
+                                voiceMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                                 OutlinedTextField(itemName, { itemName = it }, label = { Text("Item name · free text") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
@@ -419,6 +532,55 @@ private fun BillingScreen(repository: BillingRepository) {
         }
     }
 
+    voicePreview?.let { preview ->
+        val needsClarification = preview.command is VoiceBillingCommand.Clarify
+        AlertDialog(
+            onDismissRequest = { voicePreview = null },
+            title = { Text(if (needsClarification) "Clarification needed" else "Confirm voice command") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Transcript: ${voiceTranscript.ifBlank { "(empty)" }}")
+                    Text(preview.summary)
+                    if (!needsClarification && preview.command is VoiceBillingCommand.AddItem) {
+                        Text("No price was heard or added. Confirm a seller price in the bill item before checkout.", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (needsClarification) {
+                        voiceMessage = preview.summary
+                        voicePreview = null
+                    } else {
+                        runCatching { applyConfirmedVoiceCommand(bill, preview.command) }
+                            .onSuccess { updated ->
+                                bill = updated
+                                voicePreview = null
+                                val details = when (val command = preview.command) {
+                                    is VoiceBillingCommand.AddItem -> "Voice added ${command.name} without a price"
+                                    is VoiceBillingCommand.SetPreviousQuantity -> "Voice changed previous item quantity to ${command.quantity}"
+                                    VoiceBillingCommand.RemovePrevious -> "Voice removed previous item"
+                                    VoiceBillingCommand.RestorePrevious -> "Voice restored previous item"
+                                    is VoiceBillingCommand.Clarify -> command.message
+                                }
+                                scope.launch {
+                                    runCatching { repository.save(updated, shopName = shopName, eventType = "VOICE_COMMAND_APPLIED", details = details) }
+                                        .onSuccess {
+                                            notice = if (preview.command is VoiceBillingCommand.AddItem)
+                                                "Voice item added. Seller-confirmed price is required before checkout."
+                                            else "Voice command applied and saved on this device."
+                                        }
+                                        .onFailure { notice = "Voice change is on screen but could not be saved: ${it.message}" }
+                                }
+                            }
+                            .onFailure { voiceMessage = it.message ?: "Could not apply this command."; voicePreview = null }
+                    }
+                }) { Text(if (needsClarification) "Got it" else "Confirm") }
+            },
+            dismissButton = { TextButton(onClick = { voicePreview = null }) { Text("Edit transcript") } },
+        )
+    }
+
     editLine?.let { line ->
         EditLineDialog(line, onDismiss = { editLine = null }, onSave = { changed ->
             runCatching { bill.replace(changed) }.onSuccess { updated ->
@@ -566,6 +728,34 @@ private fun Receipt.toDisplayString(): String = buildString {
     appendLine("Thank you!")
     append("Developer: www.svanamsofts.com | Vijayapur | 6360953674")
 }
+
+private fun startOfflineHindiRecording(
+    recognizer: OfflineSpeechRecognizer,
+    scope: kotlinx.coroutines.CoroutineScope,
+    setPreparing: (Boolean) -> Unit,
+    setListening: (Boolean) -> Unit,
+    setMessage: (String?) -> Unit,
+    isScreenActive: () -> Boolean,
+) {
+    scope.launch {
+        setPreparing(true)
+        val started = runCatching {
+            recognizer.prepare()
+            check(isScreenActive()) { "Recording did not start because the app moved to the background. Retry when KUBERR KIRANA is open." }
+            recognizer.startListening()
+        }
+        setPreparing(false)
+        started.onSuccess {
+            setListening(true)
+            setMessage("Hindi voice is being processed on this device.")
+        }.onFailure { error ->
+            setListening(false)
+            setMessage(error.message ?: "Hindi voice recognition is unavailable. Retry or enter the item manually.")
+        }
+    }
+}
+
+private fun microphonePermissionDeniedMessage(): String = VoiceCaptureMessages.MICROPHONE_PERMISSION_DENIED
 
 private suspend fun shareReceipt(context: android.content.Context, receipt: Receipt, customerPhone: String?) {
     val file = withContext(Dispatchers.IO) { ReceiptPdf.create(context, receipt) }

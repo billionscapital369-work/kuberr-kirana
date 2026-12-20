@@ -1,0 +1,140 @@
+package com.svanamsofts.kiranichiti.voice
+
+import com.svanamsofts.kiranichiti.billing.Bill
+import com.svanamsofts.kiranichiti.billing.BillLine
+import com.svanamsofts.kiranichiti.billing.MeasureUnit
+import java.util.Locale
+
+sealed interface VoiceBillingCommand {
+    data class AddItem(val name: String, val quantity: Long, val unit: MeasureUnit, val transcript: String) : VoiceBillingCommand
+    data class SetPreviousQuantity(val quantity: Long) : VoiceBillingCommand
+    data object RemovePrevious : VoiceBillingCommand
+    data object RestorePrevious : VoiceBillingCommand
+    data class Clarify(val message: String) : VoiceBillingCommand
+}
+
+/** Conservative parser for seller-reviewed text. It never supplies a price or an unstated unit. */
+object VoiceBillingCommandParser {
+    private val numberWords = mapOf(
+        "एक" to 1L, "दो" to 2L, "तीन" to 3L, "चार" to 4L, "पांच" to 5L, "पाँच" to 5L,
+        "छह" to 6L, "सात" to 7L, "आठ" to 8L, "नौ" to 9L, "दस" to 10L,
+        "one" to 1L, "two" to 2L, "three" to 3L, "four" to 4L, "five" to 5L,
+        "six" to 6L, "seven" to 7L, "eight" to 8L, "nine" to 9L, "ten" to 10L,
+        "ಒಂದು" to 1L, "ಎರಡು" to 2L, "ಮೂರು" to 3L, "ನಾಲ್ಕು" to 4L, "ಐದು" to 5L,
+        "ಆರು" to 6L, "ಏಳು" to 7L, "ಎಂಟು" to 8L, "ಒಂಬತ್ತು" to 9L, "ಹತ್ತು" to 10L,
+    )
+
+    private val units = listOf(
+        UnitWord(MeasureUnit.KILOGRAM, listOf("kilograms", "kilogram", "kilos", "kilo", "kgs", "kg", "किलो", "किलोग्राम", "ಕಿಲೋ", "ಕಿಲೋಗ್ರಾಂ")),
+        UnitWord(MeasureUnit.GRAM, listOf("grams", "gram", "g", "ग्राम", "ಗ್ರಾಂ")),
+        UnitWord(MeasureUnit.PACKET, listOf("packets", "packet", "पैकेट", "पैकेटों", "ಪ್ಯಾಕೆಟ್", "ಪ್ಯಾಕೆಟ್ಟು")),
+        UnitWord(MeasureUnit.LITRE, listOf("litres", "liters", "litre", "liter", "l", "लीटर", "ಲಿಟರ್", "ಲೀಟರ್")),
+        UnitWord(MeasureUnit.MILLILITRE, listOf("millilitres", "milliliters", "millilitre", "milliliter", "ml", "मिलीलीटर", "ಮಿಲಿಲೀಟರ್")),
+        UnitWord(MeasureUnit.PIECE, listOf("pieces", "piece", "pc", "नग", "ಪೀಸ್")),
+    ).sortedByDescending { word -> word.words.maxOf(String::length) }
+
+    fun parse(transcript: String): VoiceBillingCommand {
+        val text = normalizeDigits(transcript).trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        if (text.isBlank()) return VoiceBillingCommand.Clarify("I could not hear words. Retry or enter the item manually.")
+        val fractionalQuantity = Regex("\\d+[.,]\\d+|(?<![\\p{L}])(डेढ़|ढाई|आधा|अर्धा|ಅರ್ಧ)(?![\\p{L}])")
+        if (fractionalQuantity.containsMatchIn(text) && findUnit(text) != null) {
+            return VoiceBillingCommand.Clarify("Fractional quantities are not supported yet. Edit the item manually or enter a whole quantity.")
+        }
+
+        val previous = listOf("previous", "last", "hindina", "pichhle", "pichhli", "pichhla", "ಹಿಂದಿನ", "पिछले", "पिछली", "पिछला")
+        val refersToPrevious = previous.any { text.contains(it) }
+        val hasRemove = listOf("remove", "delete", "हटाओ", "हटा दो", "ತೆಗೆದು", "ತೆಗೆದುಹಾಕು").any(text::contains)
+        val hasRestore = listOf("restore", "bring back", "वापस लाओ", "वापस जोड़ो", "ಮರಳಿ", "ಮತ್ತೆ ಸೇರಿಸು").any(text::contains)
+        if (refersToPrevious && hasRemove) return VoiceBillingCommand.RemovePrevious
+        if (refersToPrevious && hasRestore) return VoiceBillingCommand.RestorePrevious
+
+        val changeQuantity = refersToPrevious && listOf("quantity", "qty", "to ", "change", "set", "बदल", "मात्रा", "ಪ್ರಮಾಣ", "ಸಂಖ್ಯೆ").any(text::contains)
+        if (changeQuantity) {
+            val number = findFirstNumber(text)
+                ?: return VoiceBillingCommand.Clarify("What quantity should I set for the previous item?")
+            return VoiceBillingCommand.SetPreviousQuantity(number.first)
+        }
+        if (refersToPrevious) return VoiceBillingCommand.Clarify("Please say whether to change, remove, or restore the previous item.")
+
+        val quantityMatch = findFirstNumber(text)
+            ?: return VoiceBillingCommand.Clarify("I could not identify a quantity. Edit the transcript or enter the item manually.")
+        val unitMatch = findUnit(text)
+            ?: return VoiceBillingCommand.Clarify("Which unit should I use? Say a unit such as kg, packet, litre, or piece.")
+
+        var name = normalizeDigits(transcript).trim()
+        name = name.replace(wholeWord(quantityMatch.second), " ")
+        name = name.replace(wholeWord(unitMatch.second), " ")
+        listOf("add", "give", "put", "of", "the", "please", "item", "दालो", "डालो", "दो", "दे", "दीजिए", "देना", "की", "का", "के", "को", "ಮಾಡಿ", "ಕೊಡಿ", "ಹಾಕಿ")
+            .forEach { name = name.replace(wholeWord(it), " ") }
+        name = name.replace(Regex("\\s+"), " ")
+            .trim { it.isWhitespace() || it in ".,;:!?\"'" }
+        if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
+        return VoiceBillingCommand.AddItem(name, quantityMatch.first, unitMatch.first, transcript.trim())
+    }
+
+    private fun findFirstNumber(text: String): Pair<Long, String>? {
+        Regex("\\d+").find(text)?.let { match ->
+            val value = match.value.toLongOrNull()?.takeIf { it > 0 } ?: return null
+            return value to match.value
+        }
+        return numberWords.entries.mapNotNull { (word, number) ->
+            Regex("(?<![\\p{L}])${Regex.escape(word)}(?![\\p{L}])").find(text)?.let { Triple(it.range.first, number, it.value) }
+        }.minByOrNull { it.first }?.let { it.second to it.third }
+    }
+
+    private fun findUnit(text: String): Pair<MeasureUnit, String>? = units.firstNotNullOfOrNull { unit ->
+        unit.words.firstNotNullOfOrNull { word ->
+            Regex("(?<![\\p{L}])${Regex.escape(word)}(?![\\p{L}])").find(text)?.let { unit.unit to it.value }
+        }
+    }
+
+    private fun wholeWord(value: String) = Regex("(?<![\\p{L])" + Regex.escape(value) + "(?![\\p{L}])", RegexOption.IGNORE_CASE)
+
+    private fun normalizeDigits(text: String): String = buildString(text.length) {
+        text.forEach { char ->
+            val normalized = when (char) {
+                in '०'..'९' -> ('0'.code + (char.code - '०'.code)).toChar()
+                in '೦'..'೯' -> ('0'.code + (char.code - '೦'.code)).toChar()
+                else -> char
+            }
+            append(normalized)
+        }
+    }
+
+    private data class UnitWord(val unit: MeasureUnit, val words: List<String>)
+}
+
+data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String)
+
+fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandPreview = when (command) {
+    is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}. Seller price will remain required.")
+    is VoiceBillingCommand.SetPreviousQuantity -> bill.lines.lastOrNull()?.let {
+        VoiceCommandPreview(command, "Change ${it.name} from ${it.quantity} to ${command.quantity} ${it.unit.label}?")
+    } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
+    VoiceBillingCommand.RemovePrevious -> bill.lines.lastOrNull()?.let {
+        VoiceCommandPreview(command, "Remove the most recently added item, ${it.name}?")
+    } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to remove."), "There is no active previous item to remove.")
+    VoiceBillingCommand.RestorePrevious -> bill.removedLines.lastOrNull()?.let {
+        VoiceCommandPreview(command, "Restore the most recently removed item, ${it.name}?")
+    } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no removed item to restore."), "There is no removed item to restore.")
+    is VoiceBillingCommand.Clarify -> VoiceCommandPreview(command, command.message)
+}
+
+fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill = when (command) {
+    is VoiceBillingCommand.AddItem -> bill.add(
+        BillLine(name = command.name, originalSpokenText = command.transcript, quantity = command.quantity, unit = command.unit),
+    )
+    is VoiceBillingCommand.SetPreviousQuantity -> {
+        val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to change.")
+        bill.replace(previous.copy(quantity = command.quantity))
+    }
+    VoiceBillingCommand.RemovePrevious -> {
+        val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to remove.")
+        bill.remove(previous.lineId)
+    }
+    VoiceBillingCommand.RestorePrevious -> {
+        val previous = bill.removedLines.lastOrNull() ?: throw IllegalArgumentException("There is no removed item to restore.")
+        bill.restore(previous.lineId)
+    }
+    is VoiceBillingCommand.Clarify -> throw IllegalArgumentException(command.message)
+}
