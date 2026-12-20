@@ -1,0 +1,467 @@
+package com.svanamsofts.kiranichiti
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.svanamsofts.kiranichiti.billing.*
+import com.svanamsofts.kiranichiti.database.BillingRepository
+import com.svanamsofts.kiranichiti.database.DatabaseProvider
+import com.svanamsofts.kiranichiti.database.SavedBill
+import com.svanamsofts.kiranichiti.printing.BluetoothEscPosPrinter
+import com.svanamsofts.kiranichiti.printing.Receipt
+import com.svanamsofts.kiranichiti.printing.ReceiptItem
+import com.svanamsofts.kiranichiti.printing.ReceiptPdf
+import com.svanamsofts.kiranichiti.printing.currentReceiptTime
+import com.svanamsofts.kiranichiti.printing.formatRupees
+import com.svanamsofts.kiranichiti.printing.receiptTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val repository = BillingRepository(DatabaseProvider.get(applicationContext).billingDao())
+        setContent { MaterialTheme { BillingScreen(repository) } }
+    }
+}
+
+@Composable
+private fun BillingScreen(repository: BillingRepository) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var bill by remember { mutableStateOf(Bill()) }
+    var shopName by remember { mutableStateOf("KUBERR KIRANA") }
+    var itemName by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("1") }
+    var selectedUnit by remember { mutableStateOf(MeasureUnit.PIECE) }
+    var priceText by remember { mutableStateOf("") }
+    var discountText by remember { mutableStateOf("") }
+    var adjustmentText by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var checkoutOpen by remember { mutableStateOf(false) }
+    var receipt by remember { mutableStateOf<Receipt?>(null) }
+    var editLine by remember { mutableStateOf<BillLine?>(null) }
+    val openBills by repository.unfinished.collectAsState(initial = emptyList())
+    val history by repository.history.collectAsState(initial = emptyList())
+    var restoredOnLaunch by remember { mutableStateOf(false) }
+    var showResume by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openBills) {
+        if (!restoredOnLaunch && openBills.isNotEmpty()) {
+            repository.load(openBills.first().id)?.let { saved ->
+                bill = saved.bill
+                shopName = saved.header.shopName
+                discountText = saved.bill.discountPaise.toRupeesText()
+                adjustmentText = saved.bill.adjustmentPaise.toSignedRupeesText()
+            }
+            restoredOnLaunch = true
+        }
+    }
+
+    Scaffold(bottomBar = {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            HorizontalDivider()
+            Text("Developer: www.svanamsofts.com", style = MaterialTheme.typography.labelMedium)
+            Text("Vijayapur", style = MaterialTheme.typography.labelMedium)
+            Text("6360953674", style = MaterialTheme.typography.labelMedium)
+        }
+    }) { insets ->
+        Column(Modifier.fillMaxSize().padding(insets).padding(16.dp)) {
+            if (receipt != null) {
+                ReceiptPanel(
+                    receipt = requireNotNull(receipt),
+                    onBack = {
+                        receipt = null
+                        bill = Bill()
+                        shopName = "KUBERR KIRANA"
+                        discountText = ""
+                        adjustmentText = ""
+                        notice = null
+                    },
+                    onShare = { phone ->
+                        scope.launch {
+                            runCatching { shareReceipt(context, requireNotNull(receipt), phone) }
+                                .onFailure { notice = it.message ?: "Could not create or share the PDF." }
+                        }
+                    },
+                    onOpenWhatsApp = { phone ->
+                        val digits = phone.filter(Char::isDigit)
+                        if (digits.length !in 8..15) notice = "Enter the customer number with country code."
+                        else runCatching {
+                            val chat = Uri.parse("https://wa.me/$digits").buildUpon()
+                                .appendQueryParameter("text", "Bill ${requireNotNull(receipt).billNumber} is ready.")
+                                .build()
+                            context.startActivity(Intent(Intent.ACTION_VIEW, chat).setPackage("com.whatsapp"))
+                        }.onFailure { notice = "WhatsApp personal is unavailable. Use Share PDF to choose another app." }
+                    },
+                    onPrint = { r, device, width ->
+                        scope.launch {
+                            val result = runCatching { printReceipt(r, device, width) }
+                            notice = result.fold({ "Print sent." }, { it.message ?: "Printer failed. Reconnect and retry." })
+                        }
+                    },
+                )
+                notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            } else if (checkoutOpen) {
+                CheckoutPanel(
+                    bill = bill,
+                    onCancel = { checkoutOpen = false },
+                    onComplete = { payments, creditAllowed ->
+                        scope.launch {
+                            val result = runCatching {
+                                val summary = prepareCheckout(bill, payments, creditAllowed)
+                                repository.save(
+                                    bill = bill,
+                                    status = "COMPLETED",
+                                    payments = summary.paymentsToSave,
+                                    shopName = shopName,
+                                    balanceDuePaise = summary.balanceDuePaise,
+                                    eventType = "CHECKOUT_COMPLETED",
+                                    details = "Payment received ${summary.receivedPaise}; due ${summary.balanceDuePaise}",
+                                )
+                                summary
+                            }
+                            result.onSuccess { summary ->
+                                receipt = bill.toReceipt("KC-${bill.id.take(8).uppercase()}", summary.paymentsToSave, shopName = shopName)
+                                checkoutOpen = false
+                            }.onFailure { notice = it.message ?: "Could not complete checkout." }
+                        }
+                    },
+                )
+            } else {
+                Text("KUBERR KIRANA", style = MaterialTheme.typography.headlineSmall)
+                Text("ಹೊಸ ಬಿಲ್  ·  New bill", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(shopName, { shopName = it }, label = { Text("Shop name on receipt") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        bill = Bill()
+                        shopName = "KUBERR KIRANA"
+                        discountText = ""
+                        adjustmentText = ""
+                        notice = null
+                    }) { Text("New bill") }
+                    Box {
+                        TextButton(onClick = { showResume = true }) { Text("Resume (${openBills.size})") }
+                        DropdownMenu(expanded = showResume, onDismissRequest = { showResume = false }) {
+                            openBills.forEach { saved ->
+                                DropdownMenuItem(text = { Text(saved.billNumber) }, onClick = {
+                                    showResume = false
+                                    scope.launch { repository.load(saved.id)?.let {
+                                        bill = it.bill
+                                        shopName = it.header.shopName
+                                        discountText = it.bill.discountPaise.toRupeesText()
+                                        adjustmentText = it.bill.adjustmentPaise.toSignedRupeesText()
+                                    } }
+                                })
+                            }
+                            if (openBills.isEmpty()) DropdownMenuItem(text = { Text("No unfinished bills") }, onClick = { showResume = false })
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { showHistory = true }) { Text("Bills / reprint") }
+                        DropdownMenu(expanded = showHistory, onDismissRequest = { showHistory = false }) {
+                            history.take(30).forEach { saved ->
+                                DropdownMenuItem(text = { Text("${saved.billNumber} · ${saved.status}") }, onClick = {
+                                    showHistory = false
+                                    scope.launch {
+                                        repository.load(saved.id)?.let { savedBill ->
+                                            bill = savedBill.bill
+                                            shopName = savedBill.header.shopName
+                                            receipt = savedBill.bill.toReceipt(saved.billNumber, savedBill.payments, saved.header.createdAt, savedBill.header.shopName)
+                                        }
+                                    }
+                                })
+                            }
+                            if (history.isEmpty()) DropdownMenuItem(text = { Text("No saved bills") }, onClick = { showHistory = false })
+                        }
+                    }
+                }
+                OutlinedTextField(itemName, { itemName = it }, label = { Text("Item name · free text") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { expanded = true }) { Text(selectedUnit.label) }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; expanded = false }) }
+                        }
+                    }
+                }
+                OutlinedTextField(priceText, { priceText = it }, label = { Text("Seller confirmed unit price (₹); blank = required") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                Button(onClick = {
+                    val q = quantity.toLongOrNull()
+                    if (q == null || q <= 0 || itemName.isBlank()) notice = "Enter item wording and a positive whole-number quantity."
+                    else {
+                        val price = runCatching { parseRupeesPaise(priceText) }.getOrElse { notice = it.message; return@Button }
+                        val newLine = BillLine(name = itemName.trim(), quantity = q, unit = selectedUnit)
+                            .let { if (price == null) it else it.confirmPrice(price) }
+                        bill = bill.add(newLine)
+                        val current = bill
+                        scope.launch { runCatching { repository.save(current, shopName = shopName, details = "Added ${newLine.name}") }.onFailure { notice = "Could not save bill: ${it.message}" } }
+                        itemName = ""; priceText = ""
+                        notice = if (price == null) "Item saved; price required before checkout." else "Item saved."
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Add item") }
+
+                OutlinedTextField(discountText, { discountText = it }, label = { Text("Discount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                OutlinedTextField(adjustmentText, { adjustmentText = it }, label = { Text("Adjustment / return (+ or − ₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                Button(onClick = {
+                    val discount = runCatching { parseRupeesPaise(discountText) ?: 0L }.getOrElse { notice = it.message; return@Button }
+                    val adjustment = runCatching { parseSignedRupeesPaise(adjustmentText) }.getOrElse { notice = it.message; return@Button }
+                    runCatching {
+                        require(discount <= bill.subtotalPaise) { "Discount cannot exceed currently priced subtotal" }
+                        bill.copy(discountPaise = discount, adjustmentPaise = adjustment)
+                    }.onSuccess { changed ->
+                        bill = changed
+                        scope.launch { runCatching { repository.save(changed, shopName = shopName, details = "Totals adjusted") }.onFailure { notice = it.message } }
+                        notice = "Bill totals saved."
+                    }.onFailure { notice = it.message }
+                }) { Text("Save totals") }
+
+                notice?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 4.dp)) }
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                LazyColumn(Modifier.weight(1f)) {
+                    items(bill.lines, key = { it.lineId }) { line ->
+                        ListItem(
+                            headlineContent = { Text(line.name) },
+                            supportingContent = { Text("${line.quantity} ${line.unit.label} · ${line.amountPaise?.formatRupees() ?: "PRICE REQUIRED"}") },
+                            trailingContent = {
+                                Row {
+                                    TextButton(onClick = { editLine = line }) { Text("Edit") }
+                                    TextButton(onClick = {
+                                        runCatching { bill.remove(line.lineId) }.onSuccess { updated ->
+                                            bill = updated
+                                            scope.launch { runCatching { repository.save(updated, shopName = shopName, eventType = "ITEM_REMOVED", details = "Removed ${line.name}", lineId = line.lineId) }.onFailure { notice = it.message } }
+                                        }.onFailure { notice = it.message ?: "Cannot remove item with current discount/adjustment." }
+                                    }) { Text("Remove") }
+                                }
+                            },
+                        )
+                    }
+                }
+                if (bill.removedLines.isNotEmpty()) {
+                    Text("Removed items", style = MaterialTheme.typography.titleSmall)
+                    bill.removedLines.forEach { removed ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${removed.name} · ${removed.quantity} ${removed.unit.label}")
+                            TextButton(onClick = {
+                                runCatching { bill.restore(removed.lineId) }.onSuccess { updated ->
+                                    bill = updated
+                                    scope.launch {
+                                        runCatching {
+                                            repository.save(updated, shopName = shopName, eventType = "ITEM_RESTORED", details = "Restored ${removed.name}", lineId = removed.lineId)
+                                        }.onFailure { notice = "Could not restore item: ${it.message}" }
+                                    }
+                                    notice = "Item restored. Confirm its price before checkout if needed."
+                                }.onFailure { notice = it.message ?: "Could not restore item." }
+                            }) { Text("Restore") }
+                        }
+                    }
+                }
+                Text("Subtotal ${bill.subtotalPaise.formatRupees()} · Discount ${bill.discountPaise.formatRupees()}", style = MaterialTheme.typography.titleMedium)
+                Text("Payable ${bill.payablePaise?.formatRupees() ?: "PRICE REQUIRED"} · ${bill.lines.count { it.priceStatus == PriceStatus.PRICE_REQUIRED }} item(s) need price")
+                Button(onClick = { checkoutOpen = true }, enabled = bill.lines.isNotEmpty() && bill.payablePaise != null, modifier = Modifier.fillMaxWidth()) { Text("Checkout") }
+            }
+        }
+    }
+
+    editLine?.let { line ->
+        EditLineDialog(line, onDismiss = { editLine = null }, onSave = { changed ->
+            runCatching { bill.replace(changed) }.onSuccess { updated ->
+                bill = updated
+                editLine = null
+                scope.launch { runCatching { repository.save(updated, shopName = shopName, eventType = "ITEM_EDITED", details = "Edited ${changed.name}") }.onFailure { notice = it.message } }
+            }.onFailure { notice = it.message ?: "Item edit is invalid." }
+        })
+    }
+}
+
+@Composable
+private fun EditLineDialog(line: BillLine, onDismiss: () -> Unit, onSave: (BillLine) -> Unit) {
+    var name by remember(line.lineId) { mutableStateOf(line.name) }
+    var quantity by remember(line.lineId) { mutableStateOf(line.quantity.toString()) }
+    var price by remember(line.lineId) { mutableStateOf(line.unitPricePaise?.toRupeesText() ?: "") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit bill item") },
+        text = {
+            Column {
+                OutlinedTextField(name, { name = it }, label = { Text("Item wording") })
+                OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(price, { price = it }, label = { Text("Confirmed unit price (₹); blank = required") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            val q = quantity.toLongOrNull()
+            val cents = runCatching { parseRupeesPaise(price) }.getOrElse { error = it.message; return@TextButton }
+            if (name.isBlank() || q == null || q <= 0) error = "Enter a name and positive quantity."
+            else onSave(line.copy(name = name.trim(), quantity = q, unitPricePaise = cents, priceStatus = if (cents == null) PriceStatus.PRICE_REQUIRED else PriceStatus.CONFIRMED))
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun CheckoutPanel(bill: Bill, onCancel: () -> Unit, onComplete: (List<Payment>, Boolean) -> Unit) {
+    var mode by remember { mutableStateOf(PaymentMode.CASH) }
+    var amount by remember { mutableStateOf("") }
+    var payments by remember { mutableStateOf(emptyList<Payment>()) }
+    var allowCredit by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Text("Checkout", style = MaterialTheme.typography.headlineSmall)
+    Text("Payable: ${bill.payablePaise?.formatRupees() ?: "PRICE REQUIRED"}")
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(PaymentMode.CASH, PaymentMode.UPI, PaymentMode.OTHER).forEach { candidate ->
+            FilterChip(selected = mode == candidate, onClick = { mode = candidate }, label = { Text(candidate.name) })
+        }
+    }
+    OutlinedTextField(amount, { amount = it }, label = { Text("Amount received (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+    Button(onClick = {
+    runCatching { parseRupeesPaise(amount) ?: throw IllegalArgumentException("Enter amount received") }.onSuccess { cents ->
+            runCatching { Payment(mode, cents) }.onSuccess { payments = payments + it; amount = ""; error = null }.onFailure { error = it.message }
+        }.onFailure { error = it.message }
+    }) { Text("Add payment") }
+    payments.forEachIndexed { index, payment ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${payment.mode}: ${payment.amountPaise.formatRupees()}")
+            TextButton(onClick = { payments = payments.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
+        }
+    }
+    val received = payments.fold(0L) { total, payment -> Math.addExact(total, payment.amountPaise) }
+    val due = (bill.payablePaise ?: 0L) - received
+    Text("Received: ${received.formatRupees()} · Balance: ${due.coerceAtLeast(0).formatRupees()}")
+    Row {
+        Checkbox(allowCredit, { allowCredit = it })
+        Text("Record remaining balance as credit / khata")
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    Button(onClick = { onComplete(payments, allowCredit) }, modifier = Modifier.fillMaxWidth()) { Text("Complete bill") }
+    TextButton(onClick = onCancel) { Text("Back to bill") }
+}
+
+@Composable
+private fun ReceiptPanel(
+    receipt: Receipt,
+    onBack: () -> Unit,
+    onShare: (String?) -> Unit,
+    onOpenWhatsApp: (String) -> Unit,
+    onPrint: (Receipt, BluetoothDevice, Int) -> Unit,
+) {
+    val context = LocalContext.current
+    var phone by remember { mutableStateOf("") }
+    var showPrinters by remember { mutableStateOf(false) }
+    var paired by remember { mutableStateOf(emptyList<BluetoothDevice>()) }
+    var widthDots by remember { mutableIntStateOf(384) }
+    var printerError by remember { mutableStateOf<String?>(null) }
+    fun loadPrinters() {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        if (adapter == null) printerError = "Bluetooth is not available on this device."
+        else runCatching { adapter.bondedDevices.toList() }.onSuccess {
+            paired = it
+            showPrinters = true
+            if (it.isEmpty()) printerError = "Pair your thermal printer in Android Settings first."
+        }.onFailure { printerError = it.message ?: "Cannot list paired printers." }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) loadPrinters() else printerError = "Nearby device permission is required to connect to a printer."
+    }
+    Text("Receipt · ${receipt.billNumber}", style = MaterialTheme.typography.headlineSmall)
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) { item { Text(receipt.toDisplayString()) } }
+    OutlinedTextField(phone, { phone = it }, label = { Text("Customer number (optional; no registration required)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
+    Button(onClick = { onShare(phone.takeIf { it.isNotBlank() }) }, modifier = Modifier.fillMaxWidth()) { Text("Share PDF") }
+    OutlinedButton(onClick = { onOpenWhatsApp(phone) }, enabled = phone.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Open chat in WhatsApp personal") }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = widthDots == 384, onClick = { widthDots = 384 }, label = { Text("58 mm") })
+        FilterChip(selected = widthDots == 576, onClick = { widthDots = 576 }, label = { Text("80 mm") })
+    }
+    Button(onClick = {
+        if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+            permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        else loadPrinters()
+    }, modifier = Modifier.fillMaxWidth()) { Text("Select printer and print") }
+    printerError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    TextButton(onClick = onBack) { Text("Back") }
+    if (showPrinters) AlertDialog(
+        onDismissRequest = { showPrinters = false },
+        title = { Text("Paired Bluetooth printers") },
+        text = {
+            Column { paired.forEach { device ->
+                TextButton(onClick = { showPrinters = false; onPrint(receipt, device, widthDots) }) {
+                    Text(runCatching { "${device.name} · ${device.address}" }.getOrDefault("Paired printer"))
+                }
+            } }
+        },
+        confirmButton = { TextButton(onClick = { showPrinters = false }) { Text("Cancel") } },
+    )
+}
+
+private fun Receipt.toDisplayString(): String = buildString {
+    appendLine("KUBERR KIRANA")
+    if (shopName.isNotBlank() && shopName != "KUBERR KIRANA") appendLine(shopName)
+    appendLine("Bill $billNumber"); appendLine(dateTime)
+    items.forEach { appendLine("${it.name} — ${it.quantity} ${it.unitLabel} — ${it.amountPaise?.formatRupees() ?: "PRICE REQUIRED"}") }
+    appendLine("Subtotal ${subtotalPaise.formatRupees()}")
+    appendLine("Discount ${discountPaise.formatRupees()}")
+    appendLine("Adjustment ${adjustmentPaise.formatRupees()}")
+    appendLine("TOTAL ${totalPaise.formatRupees()}")
+    payments.forEach { appendLine("${it.mode}: ${it.amountPaise.formatRupees()}") }
+    appendLine("Amount received ${receivedPaise.formatRupees()}")
+    appendLine("Balance due ${balanceDuePaise.formatRupees()}")
+    appendLine("Thank you!")
+    append("Developer: www.svanamsofts.com | Vijayapur | 6360953674")
+}
+
+private fun Bill.toReceipt(number: String, payments: List<Payment>, timestamp: Long? = null, shopName: String = "KUBERR KIRANA") = Receipt(
+    shopName = shopName, billNumber = number, dateTime = timestamp?.let(::receiptTime) ?: currentReceiptTime(),
+    items = lines.map { ReceiptItem(it.name, it.quantity, it.unit.label, it.unitPricePaise, it.amountPaise) },
+    subtotalPaise = subtotalPaise, discountPaise = discountPaise, adjustmentPaise = adjustmentPaise,
+    totalPaise = payablePaise ?: 0, payments = payments,
+)
+
+private suspend fun shareReceipt(context: android.content.Context, receipt: Receipt, customerPhone: String?) {
+    val file = withContext(Dispatchers.IO) { ReceiptPdf.create(context, receipt) }
+    val uri = ReceiptPdf.shareUri(context, file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/pdf"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "Bill ${receipt.billNumber}")
+        val recipient = customerPhone?.let { " Customer number: $it." }.orEmpty()
+        putExtra(Intent.EXTRA_TEXT, "Bill ${receipt.billNumber}.$recipient Choose a recipient in WhatsApp or another app.")
+        clipData = android.content.ClipData.newUri(context.contentResolver, "KUBERR KIRANA bill", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    withContext(Dispatchers.Main) { context.startActivity(Intent.createChooser(intent, "Share KUBERR KIRANA bill")) }
+}
+
+private suspend fun printReceipt(receipt: Receipt, device: BluetoothDevice, widthDots: Int) = withContext(Dispatchers.IO) {
+    val adapter = BluetoothAdapter.getDefaultAdapter() ?: error("Bluetooth is not available on this device")
+    val printer = BluetoothEscPosPrinter(adapter, widthDots)
+    try { printer.connect(device); printer.print(receipt) } finally { printer.disconnect() }
+}
+
+private fun Long.toRupeesText(): String = "%d.%02d".format(this / 100, this % 100)
+private fun Long.toSignedRupeesText(): String = java.math.BigDecimal.valueOf(this, 2).toPlainString()

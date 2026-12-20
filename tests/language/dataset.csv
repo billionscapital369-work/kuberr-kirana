@@ -1,0 +1,9 @@
+test_id,language_mix,spoken_sentence,expected_transcript,expected_item_name,expected_quantity,expected_unit,expected_value_paise,expected_intent,ambiguity_level,expected_response,actual_recognition,outcome,validation_status,speaker_id,recording_consent,environment
+KN-001,kn,"Kallu ardha kilo.","Kallu ardha kilo","Kallu",500,g,,ADD_ITEM,LOW,"Kallu 500 g added; price required.",,,NEEDS_LOCAL_VALIDATION,,,WRITTEN_SEED
+KN-REF-001,kn,"Hindina item tegiri.","Hindina item tegiri",,,,,REMOVE_ITEM,MEDIUM,"Remove the previous item? Confirm if reference is unclear.",,,NEEDS_LOCAL_VALIDATION,,,WRITTEN_SEED
+KN-REF-002,kn,"Mundina item tegiri.","Mundina item tegiri",,,,,REMOVE_ITEM,MEDIUM,"Remove the next item? Confirm if reference is unclear.",,,NEEDS_LOCAL_VALIDATION,,,WRITTEN_SEED
+KN-RESTORE-001,kn,"Matte haaki.","Matte haaki",,,,,RESTORE_ITEM,HIGH,"Which removed item should be restored?",,,NEEDS_LOCAL_VALIDATION,,,WRITTEN_SEED
+HI-QTY-001,hi,"आधा किलो चावल","आधा किलो चावल","चावल",500,g,,ADD_ITEM,LOW,"चावल 500 g added; price required.",,,NEEDS_LOCAL_VALIDATION,,,WRITTEN_SEED
+EN-ADD-001,en,"Add two soap packets","Add two soap packets","soap",2,packet,,ADD_ITEM,LOW,"2 packets of soap added; price required.",,,NEEDS_LOCAL_VALIDATION,,,WRITTEN_SEED
+MIX-VALUE-001,kn-en,"Rin soap doddu mooru","Rin soap doddu mooru","Rin soap large",3,piece,,ADD_ITEM,MEDIUM,"3 large pieces added; confirm wording and price.",,,NEEDS_LOCAL_VALIDATION,,,WRITTEN_SEED
+AMB-PRICE-001,kn-en,"Hattu rupayi Rin","Hattu rupayi Rin","Rin",,,1000,SET_VALUE,MEDIUM,"Set Rin to ₹10 value? Confirm quantity/value interpretation.",,,NEEDS_LOCAL_VALIDATION,,,WRITTEN_SEED

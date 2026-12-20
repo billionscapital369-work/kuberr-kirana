@@ -1,0 +1,43 @@
+name: KUBERR KIRANA Android emulator tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-emulator:
+    # This optional workflow needs a Linux x86_64 runner with working KVM access.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: https://github.com/actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: https://github.com/actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK command line tools
+        uses: https://github.com/android-actions/setup-android@v3
+
+      - name: Install pinned Android SDK components
+        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;google_apis;x86_64"
+
+      - name: Verify Gradle wrapper
+        run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
+
+      - name: Verify emulator virtualization
+        run: test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Run API 36 connected Android tests
+        uses: https://github.com/ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
