@@ -14,7 +14,7 @@ class ReceiptTest {
             val text = receipt.toText(columns).trimEnd()
             val finalLines = text.lineSequence().toList()
             assertTrue(finalLines.last().isNotBlank())
-            assertTrue(text.replace("\n", "").endsWith(footer))
+            assertEquals(footer, finalLines.takeLast(2).joinToString(" "))
             assertEquals("₹3.50", receipt.totalPaise.formatRupees())
         }
     }
