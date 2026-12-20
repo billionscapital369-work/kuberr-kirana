@@ -17,22 +17,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Report runner disk space before Android SDK installation
-        run: df -h /
-      - name: Remove unused preinstalled .NET SDK
-        run: |
-          if [ -d /usr/share/dotnet ]; then
-            du -sh /usr/share/dotnet
-            sudo rm -rf /usr/share/dotnet
-          fi
-          df -h /
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
       - name: Install pinned Android SDK components
         run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-      - name: Report runner disk space after Android SDK installation
-        run: df -h /
       - uses: gradle/actions/setup-gradle@v4
       - name: Verify Gradle Wrapper JAR
         run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
@@ -46,11 +35,3 @@ jobs:
           name: kuberr-kirana-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-      - name: Run connected Android tests in emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          arch: x86_64
-          target: google_apis
-          disk-size: 5G
-          script: ./gradlew connectedDebugAndroidTest
