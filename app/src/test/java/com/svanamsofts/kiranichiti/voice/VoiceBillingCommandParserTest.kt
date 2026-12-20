@@ -30,6 +30,18 @@ class VoiceBillingCommandParserTest {
         assertEquals(MeasureUnit.KILOGRAM, command.unit)
     }
 
+    @Test fun wholeWordRegexHandlesDevanagariKannadaAndLatinText() {
+        val hindi = VoiceBillingCommandParser.parse("दो किलो चीनी डालो") as VoiceBillingCommand.AddItem
+        val kannada = VoiceBillingCommandParser.parse("ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ ಕೊಡಿ") as VoiceBillingCommand.AddItem
+        val english = VoiceBillingCommandParser.parse("Give five packets of Tea") as VoiceBillingCommand.AddItem
+
+        assertEquals("चीनी", hindi.name)
+        assertEquals("ಅಕ್ಕಿ", kannada.name)
+        assertEquals(2L, kannada.quantity)
+        assertEquals("Tea", english.name)
+        assertEquals(5L, english.quantity)
+    }
+
     @Test fun englishPacketAndOilPhrasesAreUnderstood() {
         val tea = VoiceBillingCommandParser.parse("Give five packets of Tea") as VoiceBillingCommand.AddItem
         val oil = VoiceBillingCommandParser.parse("One litre of Oil") as VoiceBillingCommand.AddItem

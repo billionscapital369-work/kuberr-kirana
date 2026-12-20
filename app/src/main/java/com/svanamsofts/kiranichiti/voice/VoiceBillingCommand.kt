@@ -88,7 +88,7 @@ object VoiceBillingCommandParser {
         }
     }
 
-    private fun wholeWord(value: String) = Regex("(?<![\\p{L])" + Regex.escape(value) + "(?![\\p{L}])", RegexOption.IGNORE_CASE)
+    private fun wholeWord(value: String) = Regex("(?<![\\p{L}])" + Regex.escape(value) + "(?![\\p{L}])", RegexOption.IGNORE_CASE)
 
     private fun normalizeDigits(text: String): String = buildString(text.length) {
         text.forEach { char ->
