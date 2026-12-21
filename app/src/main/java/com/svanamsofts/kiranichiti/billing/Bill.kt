@@ -16,6 +16,7 @@ fun parseSignedRupeesPaise(text: String): Long {
 }
 
 enum class PriceStatus { PRICE_REQUIRED, CONFIRMED }
+enum class PriceBasis { UNIT_RATE, LINE_TOTAL }
 
 enum class MeasureUnit(val label: String) {
     PIECE("pc"), PACKET("packet"), DOZEN("dozen"), GRAM("g"), KILOGRAM("kg"), MILLILITRE("ml"), LITRE("L")
@@ -29,19 +30,43 @@ data class BillLine(
     val unit: MeasureUnit,
     val unitPricePaise: Long? = null,
     val priceStatus: PriceStatus = PriceStatus.PRICE_REQUIRED,
+    val priceBasis: PriceBasis = PriceBasis.UNIT_RATE,
+    val lineTotalPaise: Long? = null,
 ) {
     init {
         require(name.isNotBlank()) { "Item name is required" }
         require(quantity > 0) { "Quantity must be positive" }
         require(unitPricePaise == null || unitPricePaise >= 0) { "Price cannot be negative" }
-        require((unitPricePaise == null) == (priceStatus == PriceStatus.PRICE_REQUIRED))
+        require(lineTotalPaise == null || lineTotalPaise >= 0) { "Line total cannot be negative" }
+        when (priceBasis) {
+            PriceBasis.UNIT_RATE -> {
+                require(lineTotalPaise == null) { "Unit-rate rows cannot also store a line total" }
+                require((unitPricePaise == null) == (priceStatus == PriceStatus.PRICE_REQUIRED))
+            }
+            PriceBasis.LINE_TOTAL -> {
+                require(unitPricePaise == null) { "Line-total rows cannot also store a unit rate" }
+                require(lineTotalPaise != null) { "Line-total rows require an explicit total" }
+            }
+        }
     }
 
     val amountPaise: Long?
-        get() = unitPricePaise?.let { Math.multiplyExact(quantity, it) }
+        get() = when (priceBasis) {
+            PriceBasis.UNIT_RATE -> unitPricePaise?.let { Math.multiplyExact(quantity, it) }
+            PriceBasis.LINE_TOTAL -> lineTotalPaise
+        }
 
     fun confirmPrice(pricePaise: Long): BillLine = copy(
+        priceBasis = PriceBasis.UNIT_RATE,
+        lineTotalPaise = null,
         unitPricePaise = pricePaise,
+        priceStatus = PriceStatus.CONFIRMED,
+    )
+
+    fun confirmLineTotal(totalPaise: Long): BillLine = copy(
+        unitPricePaise = null,
+        priceBasis = PriceBasis.LINE_TOTAL,
+        lineTotalPaise = totalPaise,
         priceStatus = PriceStatus.CONFIRMED,
     )
 }

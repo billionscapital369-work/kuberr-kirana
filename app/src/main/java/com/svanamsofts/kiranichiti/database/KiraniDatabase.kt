@@ -8,12 +8,23 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 abstract class BillingDao {
     @Upsert
     abstract suspend fun putBill(bill: BillEntity)
+
+    @Upsert
+    abstract suspend fun putProduct(product: ProductEntity)
+
+    @Query("SELECT * FROM products ORDER BY name COLLATE NOCASE")
+    abstract fun catalogue(): Flow<List<ProductEntity>>
+
+    @Query("SELECT * FROM products WHERE name = :name COLLATE NOCASE LIMIT 1")
+    abstract suspend fun productByName(name: String): ProductEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun putItems(items: List<BillItemEntity>)
@@ -63,13 +74,23 @@ abstract class BillingDao {
         if (bill.status == "COMPLETED") {
             val activeItems = items.filter { it.active }
             require(activeItems.isNotEmpty()) { "A completed bill must contain at least one item" }
-            require(activeItems.all { it.priceStatus == "CONFIRMED" && it.unitPricePaise != null }) {
+            require(activeItems.all { item ->
+                item.priceStatus == "CONFIRMED" && when (item.priceBasis) {
+                    "UNIT_RATE" -> item.unitPricePaise != null && item.lineTotalPaise == null
+                    "LINE_TOTAL" -> item.unitPricePaise == null && item.lineTotalPaise != null
+                    else -> false
+                }
+            }) {
                 "Every completed bill item must have a confirmed price"
             }
             val subtotal = activeItems.fold(0L) { total, item ->
-                val unitPrice = requireNotNull(item.unitPricePaise)
-                require(item.quantity > 0 && unitPrice >= 0)
-                Math.addExact(total, Math.multiplyExact(item.quantity, unitPrice))
+                require(item.quantity > 0)
+                val amount = when (item.priceBasis) {
+                    "UNIT_RATE" -> Math.multiplyExact(item.quantity, requireNotNull(item.unitPricePaise).also { require(it >= 0) })
+                    "LINE_TOTAL" -> requireNotNull(item.lineTotalPaise).also { require(it >= 0) }
+                    else -> error("Unknown price basis: ${item.priceBasis}")
+                }
+                Math.addExact(total, amount)
             }
             require(bill.discountPaise in 0..subtotal) { "Discount cannot exceed the item subtotal" }
             val payable = Math.addExact(subtotal - bill.discountPaise, bill.adjustmentPaise)
@@ -99,7 +120,21 @@ abstract class BillingDao {
     }
 }
 
-@Database(entities = [BillEntity::class, BillItemEntity::class, PaymentEntity::class, BillHistoryEntity::class], version = 1, exportSchema = true)
+@Database(entities = [BillEntity::class, BillItemEntity::class, PaymentEntity::class, BillHistoryEntity::class, ProductEntity::class], version = 3, exportSchema = true)
 abstract class KiraniDatabase : RoomDatabase() {
     abstract fun billingDao(): BillingDao
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS products (id TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, defaultRatePaise INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_products_name ON products(name)")
+    }
+}
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE bill_items ADD COLUMN lineTotalPaise INTEGER")
+        db.execSQL("ALTER TABLE bill_items ADD COLUMN priceBasis TEXT NOT NULL DEFAULT 'UNIT_RATE'")
+    }
 }

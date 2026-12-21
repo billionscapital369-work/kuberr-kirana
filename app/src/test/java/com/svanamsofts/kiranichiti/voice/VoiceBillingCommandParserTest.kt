@@ -4,6 +4,7 @@ import com.svanamsofts.kiranichiti.billing.Bill
 import com.svanamsofts.kiranichiti.billing.BillLine
 import com.svanamsofts.kiranichiti.billing.MeasureUnit
 import com.svanamsofts.kiranichiti.billing.PriceStatus
+import com.svanamsofts.kiranichiti.billing.PriceBasis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -97,7 +98,7 @@ class VoiceBillingCommandParserTest {
         assertEquals("sakkare", kannada.name)
     }
 
-    @Test fun completeRateAndExactlyDivisibleLineTotalAreParsedWithoutGuessing() {
+    @Test fun completeRateAndDirectLineTotalAreKeptAsSeparatePriceBases() {
         val rate = VoiceBillingCommandParser.parse("Sugar 2 kg rate fifty five") as VoiceBillingCommand.AddItem
         val total = VoiceBillingCommandParser.parse("Sugar 2 kg total 110") as VoiceBillingCommand.AddItem
         val nativeRate = VoiceBillingCommandParser.parse("सक्कर 2 किलो 55 रुपये") as VoiceBillingCommand.AddItem
@@ -106,13 +107,21 @@ class VoiceBillingCommandParserTest {
         assertEquals(5_500L, rate.unitPricePaise)
         assertEquals(5_500L, nativeRate.unitPricePaise)
         assertEquals("Sugar", total.name)
-        assertEquals(5_500L, total.unitPricePaise)
-        assertEquals(11_000L, applyConfirmedVoiceCommand(Bill(), total).lines.single().amountPaise)
+        assertNull(total.unitPricePaise)
+        assertEquals(11_000L, total.lineTotalPaise)
+        val line = applyConfirmedVoiceCommand(Bill(), total).lines.single()
+        assertEquals(PriceBasis.LINE_TOTAL, line.priceBasis)
+        assertEquals(11_000L, line.amountPaise)
     }
 
-    @Test fun indivisibleDirectTotalAsksForRateInsteadOfRounding() {
-        val command = VoiceBillingCommandParser.parse("Sugar 3 kg total 100")
-        assertTrue(command is VoiceBillingCommand.Clarify)
+    @Test fun indivisibleDirectTotalRemainsExactWithoutDerivingARate() {
+        val command = VoiceBillingCommandParser.parse("Sugar 3 kg total 100") as VoiceBillingCommand.AddItem
+        assertNull(command.unitPricePaise)
+        assertEquals(10_000L, command.lineTotalPaise)
+        val confirmed = applyConfirmedVoiceCommand(Bill(), command).lines.single()
+        assertEquals(PriceBasis.LINE_TOTAL, confirmed.priceBasis)
+        assertEquals(10_000L, confirmed.amountPaise)
+        assertEquals(PriceStatus.CONFIRMED, confirmed.priceStatus)
     }
 
     @Test fun numericProductNameSurvivesKannadaQuantityAndUnitParsing() {

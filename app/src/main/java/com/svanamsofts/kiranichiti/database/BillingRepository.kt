@@ -8,6 +8,7 @@ import com.svanamsofts.kiranichiti.billing.MeasureUnit
 import com.svanamsofts.kiranichiti.billing.Payment
 import com.svanamsofts.kiranichiti.billing.PaymentMode
 import com.svanamsofts.kiranichiti.billing.PriceStatus
+import com.svanamsofts.kiranichiti.billing.PriceBasis
 import com.svanamsofts.kiranichiti.billing.requireValidCompletedCheckout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -20,6 +21,23 @@ class BillingRepository(private val dao: BillingDao) {
     private val saveMutex = Mutex()
     val unfinished: Flow<List<BillEntity>> get() = dao.unfinishedBills()
     val history: Flow<List<BillEntity>> get() = dao.billHistory()
+    val catalogue: Flow<List<ProductEntity>> get() = dao.catalogue()
+
+    suspend fun saveCatalogueProduct(name: String, unit: MeasureUnit, defaultRatePaise: Long) {
+        val safeName = name.trim()
+        require(safeName.isNotBlank()) { "Enter a product name." }
+        require(defaultRatePaise >= 0) { "Product rate cannot be negative." }
+        val now = System.currentTimeMillis()
+        val existing = dao.productByName(safeName)
+        dao.putProduct(ProductEntity(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            name = safeName,
+            unit = unit.name,
+            defaultRatePaise = defaultRatePaise,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+        ))
+    }
 
     suspend fun save(
         bill: Bill,
@@ -62,6 +80,7 @@ class BillingRepository(private val dao: BillingDao) {
                 originalSpokenText = line.originalSpokenText, displayName = line.name, quantity = line.quantity,
                 unit = line.unit.name, unitPricePaise = line.unitPricePaise, priceStatus = line.priceStatus.name,
                 active = active, createdAt = previous?.createdAt ?: now, updatedAt = now, position = position,
+                lineTotalPaise = line.lineTotalPaise, priceBasis = line.priceBasis.name,
             )
         }
         val paymentRows = payments.map { PaymentEntity(UUID.randomUUID().toString(), bill.id, it.mode.name, it.amountPaise, null, now) }
@@ -75,7 +94,8 @@ class BillingRepository(private val dao: BillingDao) {
             row.active to BillLine(
                 lineId = row.lineId, name = row.displayName, originalSpokenText = row.originalSpokenText,
                 quantity = row.quantity, unit = MeasureUnit.valueOf(row.unit), unitPricePaise = row.unitPricePaise,
-                priceStatus = PriceStatus.valueOf(row.priceStatus),
+                priceStatus = PriceStatus.valueOf(row.priceStatus), priceBasis = PriceBasis.valueOf(row.priceBasis),
+                lineTotalPaise = row.lineTotalPaise,
             )
         }
         val bill = Bill(
@@ -95,6 +115,7 @@ object DatabaseProvider {
 
     fun get(context: Context): KiraniDatabase = instance ?: synchronized(this) {
         instance ?: Room.databaseBuilder(context.applicationContext, KiraniDatabase::class.java, "kirani-chiti.db")
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build().also { instance = it }
     }
 }

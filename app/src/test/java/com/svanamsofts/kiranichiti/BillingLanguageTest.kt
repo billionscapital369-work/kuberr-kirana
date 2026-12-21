@@ -21,4 +21,14 @@ class BillingLanguageTest {
         assertEquals(OfflineSpeechModels.HINDI_VOSK_ID, resolveVoicePreference(OfflineSpeechModels.HINDI_VOSK_ID))
         assertEquals(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, resolveVoicePreference("english-not-installed"))
     }
+
+    @Test fun sellingNavigationAndCoreActionsAreLocalizedForEveryDisplayLanguage() {
+        val keys = listOf("nav_sell", "nav_print", "nav_bills", "nav_settings", "save_bill", "whatsapp_share", "checkout", "catalogue", "product_name", "search_products")
+        BillingLanguage.entries.forEach { language ->
+            keys.forEach { key -> assertEquals("Missing $key translation for $language", false, billingText(language, key) == key) }
+        }
+        assertEquals("ಮಾರಾಟ", billingText(BillingLanguage.KANNADA, "nav_sell"))
+        assertEquals("बिक्री", billingText(BillingLanguage.HINDI, "nav_sell"))
+        assertEquals("Sell", billingText(BillingLanguage.ENGLISH, "nav_sell"))
+    }
 }

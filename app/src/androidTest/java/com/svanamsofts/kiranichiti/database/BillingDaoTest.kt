@@ -4,9 +4,13 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import com.svanamsofts.kiranichiti.billing.Bill
 import com.svanamsofts.kiranichiti.billing.BillLine
 import com.svanamsofts.kiranichiti.billing.MeasureUnit
+import com.svanamsofts.kiranichiti.billing.Payment
+import com.svanamsofts.kiranichiti.billing.PaymentMode
+import com.svanamsofts.kiranichiti.billing.PriceBasis
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -151,6 +155,80 @@ class BillingDaoTest {
         assertEquals(MeasureUnit.DOZEN, loaded.lines.single().unit)
         assertNull(loaded.lines.single().unitPricePaise)
         assertEquals("PRICE_REQUIRED", dao.activeItems(draft.id).single().priceStatus)
+    }
+
+    @Test fun confirmedIndependentLineTotalSurvivesRoomAndCheckoutValidation() = runBlocking {
+        val repository = BillingRepository(dao)
+        val line = BillLine(name = "Oil", quantity = 3, unit = MeasureUnit.LITRE).confirmLineTotal(10_001)
+        val bill = Bill(id = "line-total-room").add(line)
+
+        repository.save(
+            bill = bill,
+            status = "COMPLETED",
+            payments = listOf(Payment(PaymentMode.CASH, 10_001)),
+            eventType = "CHECKOUT_COMPLETED",
+        )
+        val restored = requireNotNull(repository.load(bill.id)).bill.lines.single()
+
+        assertEquals(PriceBasis.LINE_TOTAL, restored.priceBasis)
+        assertNull(restored.unitPricePaise)
+        assertEquals(10_001L, restored.lineTotalPaise)
+        assertEquals(10_001L, restored.amountPaise)
+    }
+
+    @Test fun versionOneBillMigratesAndKeepsItsConfirmedUnitRate() = runBlocking {
+        db.close()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-v1-test.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { legacy ->
+            legacy.execSQL("CREATE TABLE bills (id TEXT NOT NULL, billNumber TEXT NOT NULL, status TEXT NOT NULL, shopName TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, discountPaise INTEGER NOT NULL, adjustmentPaise INTEGER NOT NULL, balanceDuePaise INTEGER NOT NULL, PRIMARY KEY(id))")
+            legacy.execSQL("CREATE TABLE bill_items (storageId TEXT NOT NULL, lineId TEXT NOT NULL, billId TEXT NOT NULL, originalSpokenText TEXT, displayName TEXT NOT NULL, quantity INTEGER NOT NULL, unit TEXT NOT NULL, unitPricePaise INTEGER, priceStatus TEXT NOT NULL, active INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(storageId), FOREIGN KEY(billId) REFERENCES bills(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            legacy.execSQL("CREATE TABLE payments (id TEXT NOT NULL, billId TEXT NOT NULL, mode TEXT NOT NULL, amountPaise INTEGER NOT NULL, reference TEXT, createdAt INTEGER NOT NULL, PRIMARY KEY(id), FOREIGN KEY(billId) REFERENCES bills(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            legacy.execSQL("CREATE TABLE bill_history (eventId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, billId TEXT NOT NULL, lineId TEXT, eventType TEXT NOT NULL, details TEXT NOT NULL, occurredAt INTEGER NOT NULL, FOREIGN KEY(billId) REFERENCES bills(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            legacy.execSQL("CREATE INDEX index_bills_status ON bills(status)")
+            legacy.execSQL("CREATE INDEX index_bills_createdAt ON bills(createdAt)")
+            legacy.execSQL("CREATE INDEX index_bill_items_billId ON bill_items(billId)")
+            legacy.execSQL("CREATE UNIQUE INDEX index_bill_items_lineId ON bill_items(lineId)")
+            legacy.execSQL("CREATE INDEX index_payments_billId ON payments(billId)")
+            legacy.execSQL("CREATE INDEX index_payments_createdAt ON payments(createdAt)")
+            legacy.execSQL("CREATE INDEX index_bill_history_billId ON bill_history(billId)")
+            legacy.execSQL("CREATE INDEX index_bill_history_occurredAt ON bill_history(occurredAt)")
+            legacy.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+            legacy.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, '5a2cf1dca89d996e59bc4c97c2f9f98c')")
+            legacy.execSQL("INSERT INTO bills VALUES ('legacy', 'KC-LEGACY', 'OPEN', 'Shop', 1, 1, 0, 0, 0)")
+            legacy.execSQL("INSERT INTO bill_items VALUES ('legacy:line', 'line', 'legacy', 'Rice 2 kg rate 10', 'Rice', 2, 'KILOGRAM', 1000, 'CONFIRMED', 1, 1, 1, 0)")
+            legacy.version = 1
+        }
+
+        val migrated = Room.databaseBuilder(context, KiraniDatabase::class.java, name)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .build()
+        try {
+            val loaded = requireNotNull(BillingRepository(migrated.billingDao()).load("legacy"))
+            assertEquals("Rice", loaded.bill.lines.single().name)
+            assertEquals(2_000L, loaded.bill.payablePaise)
+            assertEquals(PriceBasis.UNIT_RATE, loaded.bill.lines.single().priceBasis)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test fun sellerCatalogueProductCanBeCreatedAndUpdatedWithoutInventoryFields() = runBlocking {
+        val repository = BillingRepository(dao)
+        repository.saveCatalogueProduct("ಸಕ್ಕರೆ Sugar", MeasureUnit.KILOGRAM, 5_500)
+        val first = requireNotNull(dao.productByName("ಸಕ್ಕರೆ sugar"))
+
+        repository.saveCatalogueProduct("ಸಕ್ಕರೆ Sugar", MeasureUnit.GRAM, 55)
+        val updated = requireNotNull(dao.productByName("ಸಕ್ಕರೆ SUGAR"))
+
+        assertEquals(first.id, updated.id)
+        assertEquals(MeasureUnit.GRAM.name, updated.unit)
+        assertEquals(55L, updated.defaultRatePaise)
+        assertEquals(first.createdAt, updated.createdAt)
     }
 
     private suspend fun BillingDao.activeItemsOrEmpty(id: String): List<BillItemEntity> = runCatching { activeItems(id) }.getOrDefault(emptyList())

@@ -1,6 +1,7 @@
 package com.svanamsofts.kiranichiti.database
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -37,6 +38,8 @@ data class BillItemEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val position: Int = 0,
+    val lineTotalPaise: Long? = null,
+    @ColumnInfo(defaultValue = "'UNIT_RATE'") val priceBasis: String = "UNIT_RATE",
 )
 
 @Entity(
@@ -65,4 +68,14 @@ data class BillHistoryEntity(
     val eventType: String,
     val details: String,
     val occurredAt: Long,
+)
+
+@Entity(tableName = "products", indices = [Index(value = ["name"])])
+data class ProductEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val unit: String,
+    val defaultRatePaise: Long,
+    val createdAt: Long,
+    val updatedAt: Long,
 )

@@ -3,6 +3,7 @@ package com.svanamsofts.kiranichiti.voice
 import com.svanamsofts.kiranichiti.billing.Bill
 import com.svanamsofts.kiranichiti.billing.BillLine
 import com.svanamsofts.kiranichiti.billing.MeasureUnit
+import com.svanamsofts.kiranichiti.billing.PriceBasis
 import java.util.Locale
 
 sealed interface VoiceBillingCommand {
@@ -12,6 +13,7 @@ sealed interface VoiceBillingCommand {
         val unit: MeasureUnit,
         val transcript: String,
         val unitPricePaise: Long? = null,
+        val lineTotalPaise: Long? = null,
     ) : VoiceBillingCommand
     data class SetPreviousQuantity(val quantity: Long) : VoiceBillingCommand
     data object RemovePrevious : VoiceBillingCommand
@@ -76,13 +78,17 @@ object VoiceBillingCommandParser {
             return VoiceBillingCommand.Clarify("I could not confidently identify the quantity. Please repeat or correct it.")
         val amount = findMarkedAmount(text)
         if (amount?.paise == null && amount != null) return VoiceBillingCommand.Clarify("I heard a rate or total but could not confidently identify its amount. Enter the amount in the Rate cell.")
+        var lineTotalPaise: Long? = null
         val pricePaise = amount?.let { found ->
+            val amountPaise = found.paise
+                ?: return VoiceBillingCommand.Clarify("I heard a rate or total but could not confidently identify its amount. Enter the amount in the Rate cell.")
             if (found.isTotal) {
-                if (found.paise % quantityMatch.value != 0L) {
-                    return VoiceBillingCommand.Clarify("The stated line total does not divide exactly by quantity. Keep the total for manual confirmation or enter a unit rate.")
-                }
-                found.paise / quantityMatch.value
-            } else found.paise
+                // A seller-spoken total is an independent amount. Keeping it as
+                // such avoids changing the seller's billing basis or deriving a
+                // rate that was never stated, even when the division is exact.
+                lineTotalPaise = amountPaise
+                null
+            } else amountPaise
         }
         var name = source
         val removableRanges = mutableListOf(quantityMatch.start to quantityMatch.end, unitMatch.start to unitMatch.end)
@@ -95,7 +101,7 @@ object VoiceBillingCommandParser {
         name = name.replace(Regex("\\s+"), " ")
             .trim { it.isWhitespace() || it in ".,;:!?\"'" }
         if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
-        return VoiceBillingCommand.AddItem(name, quantityMatch.value, unitMatch.unit, transcript.trim(), pricePaise)
+        return VoiceBillingCommand.AddItem(name, quantityMatch.value, unitMatch.unit, transcript.trim(), pricePaise, lineTotalPaise)
     }
 
     private data class NumberMatch(val value: Long, val token: String, val start: Int, val end: Int)
@@ -122,7 +128,9 @@ object VoiceBillingCommandParser {
         }
         val after = SpokenNumberNormalizer.findMatches(rest).firstOrNull()
         val before = if (after == null) findNumberMatches(text.substring(0, markers.first)).lastOrNull() else null
-        val number = after ?: before ?: return MarkedAmount(null, amountStart, amountStart, markers.first, markers.second, markers.third)
+        val number = after?.let { NumberMatch(it.value, text.substring(amountStart + it.start, amountStart + it.end), it.start, it.end) }
+            ?: before
+            ?: return MarkedAmount(null, amountStart, amountStart, markers.first, markers.second, markers.third)
         val start = if (after != null) amountStart + number.start else number.start
         val end = if (after != null) amountStart + number.end else number.end
         val paise = runCatching { Math.multiplyExact(number.value, 100L) }.getOrNull()
@@ -174,7 +182,7 @@ object VoiceBillingCommandParser {
 data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String)
 
 fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandPreview = when (command) {
-    is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}${command.unitPricePaise?.let { " at ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: ""}. Confirm the item and seller price.")
+    is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}${command.unitPricePaise?.let { " at ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: command.lineTotalPaise?.let { " for total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()}. Confirm the item and seller price.")
     is VoiceBillingCommand.SetPreviousQuantity -> bill.lines.lastOrNull()?.let {
         VoiceCommandPreview(command, "Change ${it.name} from ${it.quantity} to ${command.quantity} ${it.unit.label}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
@@ -190,7 +198,11 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandP
 fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill = when (command) {
     is VoiceBillingCommand.AddItem -> bill.add(
         BillLine(name = command.name, originalSpokenText = command.transcript, quantity = command.quantity, unit = command.unit)
-            .let { line -> command.unitPricePaise?.let(line::confirmPrice) ?: line },
+            .let { line -> when {
+                command.unitPricePaise != null -> line.confirmPrice(command.unitPricePaise)
+                command.lineTotalPaise != null -> line.confirmLineTotal(command.lineTotalPaise)
+                else -> line
+            } },
     )
     is VoiceBillingCommand.SetPreviousQuantity -> {
         val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to change.")
@@ -220,6 +232,8 @@ fun replaceLineFromVoice(bill: Bill, lineId: String, command: VoiceBillingComman
         unit = command.unit,
         unitPricePaise = null,
         priceStatus = com.svanamsofts.kiranichiti.billing.PriceStatus.PRICE_REQUIRED,
+        priceBasis = if (command.lineTotalPaise != null) PriceBasis.LINE_TOTAL else PriceBasis.UNIT_RATE,
+        lineTotalPaise = command.lineTotalPaise,
     )
     return bill.replace(replacement)
 }

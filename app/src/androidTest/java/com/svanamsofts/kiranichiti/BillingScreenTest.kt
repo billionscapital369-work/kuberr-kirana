@@ -10,10 +10,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import org.junit.Rule
+import org.junit.Before
 import org.junit.Test
 
 class BillingScreenTest {
     @get:Rule val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Before fun selectEnglishForStableUiAssertions() {
+        composeRule.onNodeWithText("English").performClick()
+    }
 
     private fun openNewBill() {
         composeRule.onNodeWithText("New bill").performScrollTo().performClick()
@@ -28,6 +33,8 @@ class BillingScreenTest {
         composeRule.onNodeWithText("ಕನ್ನಡ").assertIsDisplayed()
         composeRule.onNodeWithText("हिन्दी").assertIsDisplayed()
         composeRule.onNodeWithText("English").assertIsDisplayed()
+        listOf("Item", "Qty", "Rate", "Total").forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
+        composeRule.onNodeWithText("ಕನ್ನಡ").performClick()
         listOf("ವಸ್ತು", "ಪ್ರಮಾಣ", "ದರ", "ಒಟ್ಟು").forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
         composeRule.onNodeWithText("Item 1").assertExists()
         composeRule.onNodeWithText("SAVE BILL").assertIsDisplayed()
@@ -98,5 +105,22 @@ class BillingScreenTest {
     @Test fun printPageContainsReceiptAndPrinterWorkflow() {
         composeRule.onNodeWithText("Print").performClick()
         composeRule.onNodeWithText("PDF receipts and Bluetooth printing").assertIsDisplayed()
+    }
+
+    @Test fun sellerCanSaveAndReuseAnExplicitCatalogueProduct() {
+        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Product name").performTextInput("CI Test Rice")
+        composeRule.onNodeWithText("Unit: pc").performClick()
+        composeRule.onNodeWithText("kg").performClick()
+        composeRule.onNodeWithText("Default rate ₹").performTextInput("12.50")
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Product saved in the catalogue.").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText("Sell").performClick()
+        composeRule.onNodeWithText("Item 1").performTextInput("CI Test Rice")
+        composeRule.onNodeWithText("CI Test Rice · kg · ₹12.50").performClick()
+        composeRule.onNodeWithText("Qty").assertIsDisplayed()
     }
 }

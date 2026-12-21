@@ -9,6 +9,29 @@ class BillTest {
         assertEquals(2400L, line.amountPaise)
     }
 
+    @Test fun confirmedDirectLineTotalIsPreservedWithoutAnInexactUnitRate() {
+        val line = BillLine(name = "Oil", quantity = 3, unit = MeasureUnit.LITRE).confirmLineTotal(10_001)
+        val bill = Bill().add(line)
+
+        assertEquals(PriceBasis.LINE_TOTAL, line.priceBasis)
+        assertNull(line.unitPricePaise)
+        assertEquals(10_001L, line.amountPaise)
+        assertEquals(10_001L, bill.payablePaise)
+    }
+
+    @Test fun unconfirmedDirectLineTotalStillBlocksCheckout() {
+        val line = BillLine(
+            name = "Oil", quantity = 3, unit = MeasureUnit.LITRE,
+            priceBasis = PriceBasis.LINE_TOTAL, lineTotalPaise = 10_001,
+        )
+        val bill = Bill().add(line)
+
+        assertEquals(10_001L, line.amountPaise)
+        assertEquals(PriceStatus.PRICE_REQUIRED, line.priceStatus)
+        assertNull(bill.payablePaise)
+        assertFalse(validateCheckout(bill, listOf(Payment(PaymentMode.CASH, 10_001))))
+    }
+
     @Test fun dozenIsThePricedUnitAndQuantityMultipliesByConfirmedRate() {
         val line = BillLine(name = "Soap", quantity = 2, unit = MeasureUnit.DOZEN).confirmPrice(1_200)
         val bill = Bill().add(line)

@@ -5,6 +5,7 @@ import com.svanamsofts.kiranichiti.billing.PaymentMode
 import com.svanamsofts.kiranichiti.billing.Bill
 import com.svanamsofts.kiranichiti.billing.BillLine
 import com.svanamsofts.kiranichiti.billing.MeasureUnit
+import com.svanamsofts.kiranichiti.billing.PriceBasis
 import com.svanamsofts.kiranichiti.billing.prepareCheckout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,6 +32,16 @@ class ReceiptTest {
         assertTrue(text.contains("TOTAL: ₹5.00"))
         assertTrue(text.contains("Amount received: ₹0.00"))
         assertTrue(text.contains("Balance due: ₹5.00"))
+    }
+
+    @Test fun independentLineTotalPrintsExactlyWithoutInventingUnitRate() {
+        val bill = Bill().add(BillLine(name = "Oil", quantity = 3, unit = MeasureUnit.LITRE).confirmLineTotal(10_001))
+        val receipt = bill.toUnpaidDraftReceipt("DRAFT-TOTAL")
+        val text = receipt.toText(48)
+
+        assertEquals(10_001L, receipt.items.single().amountPaise)
+        assertEquals(null, receipt.items.single().unitPricePaise)
+        assertTrue(text.contains("line total ₹100.01"))
     }
 
     @Test fun paidBillReceiptShowsCollectedAndCreditAmounts() {

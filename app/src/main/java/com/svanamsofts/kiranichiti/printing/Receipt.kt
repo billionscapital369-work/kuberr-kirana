@@ -4,6 +4,7 @@ import com.svanamsofts.kiranichiti.billing.Bill
 import com.svanamsofts.kiranichiti.billing.Payment
 import com.svanamsofts.kiranichiti.billing.PaymentMode
 import com.svanamsofts.kiranichiti.billing.PriceStatus
+import com.svanamsofts.kiranichiti.billing.PriceBasis
 import java.text.DateFormat
 import java.math.BigDecimal
 import java.util.Date
@@ -14,6 +15,7 @@ data class ReceiptItem(
     val unitLabel: String,
     val unitPricePaise: Long?,
     val amountPaise: Long?,
+    val priceBasis: PriceBasis = PriceBasis.UNIT_RATE,
 )
 
 data class Receipt(
@@ -43,7 +45,7 @@ fun Bill.toReceipt(
         shopName = shopName,
         billNumber = billNumber,
         dateTime = timestamp?.let(::receiptTime) ?: currentReceiptTime(),
-        items = lines.map { ReceiptItem(it.name, it.quantity, it.unit.label, it.unitPricePaise, it.amountPaise) },
+        items = lines.map { ReceiptItem(it.name, it.quantity, it.unit.label, it.unitPricePaise, it.amountPaise, it.priceBasis) },
         subtotalPaise = subtotalPaise,
         discountPaise = discountPaise,
         adjustmentPaise = adjustmentPaise,
@@ -66,7 +68,12 @@ fun Bill.toUnpaidDraftReceipt(
 }
 
 private fun Bill.requireReceiptTotalPaise(): Long = payablePaise ?: run {
-    val item = lines.firstOrNull { it.priceStatus == PriceStatus.PRICE_REQUIRED || it.unitPricePaise == null }
+    val item = lines.firstOrNull {
+        it.priceStatus == PriceStatus.PRICE_REQUIRED || when (it.priceBasis) {
+            PriceBasis.UNIT_RATE -> it.unitPricePaise == null
+            PriceBasis.LINE_TOTAL -> it.lineTotalPaise == null
+        }
+    }
     throw IllegalArgumentException(
         item?.let { "Confirm a seller price for ${it.name} before sharing the receipt." }
             ?: "Confirm seller prices for all items before sharing the receipt.",
@@ -78,12 +85,17 @@ fun Receipt.toText(columns: Int): String {
     require(items.isNotEmpty()) { "Add an item before creating a receipt." }
     require(discountPaise >= 0 && discountPaise <= subtotalPaise) { "Receipt discount is invalid." }
     val itemSubtotal = items.fold(0L) { subtotal, item ->
-        val unitPrice = item.unitPricePaise
-            ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating the receipt.")
         val lineAmount = item.amountPaise
-            ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating the receipt.")
-        require(item.quantity > 0 && unitPrice >= 0) { "Receipt price is invalid for ${item.name}." }
-        require(lineAmount == Math.multiplyExact(item.quantity, unitPrice)) { "Receipt line amount is invalid for ${item.name}." }
+            ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating a receipt.")
+        require(item.quantity > 0 && lineAmount >= 0) { "Receipt price is invalid for ${item.name}." }
+        when (item.priceBasis) {
+            PriceBasis.UNIT_RATE -> {
+                val unitPrice = item.unitPricePaise
+                    ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating a receipt.")
+                require(unitPrice >= 0 && lineAmount == Math.multiplyExact(item.quantity, unitPrice)) { "Receipt line amount is invalid for ${item.name}." }
+            }
+            PriceBasis.LINE_TOTAL -> require(item.unitPricePaise == null) { "A line total cannot also include a unit rate." }
+        }
         Math.addExact(subtotal, lineAmount)
     }
     require(itemSubtotal == subtotalPaise) { "Receipt subtotal does not match its item prices." }
@@ -100,7 +112,11 @@ fun Receipt.toText(columns: Int): String {
     items.forEach { item ->
         content += wrap(item.name, columns)
         val amount = item.amountPaise?.formatRupees() ?: "PRICE REQUIRED"
-        content += wrap("${item.quantity} ${item.unitLabel}  @ ${item.unitPricePaise?.formatRupees() ?: "--"}  $amount", columns)
+        val priceLabel = when (item.priceBasis) {
+            PriceBasis.UNIT_RATE -> "@ ${item.unitPricePaise?.formatRupees() ?: "--"}"
+            PriceBasis.LINE_TOTAL -> "line total"
+        }
+        content += wrap("${item.quantity} ${item.unitLabel}  $priceLabel  $amount", columns)
     }
     content += "-".repeat(columns)
     content += "Subtotal: ${subtotalPaise.formatRupees()}"
