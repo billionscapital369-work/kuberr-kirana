@@ -22,6 +22,66 @@ class VoiceBillingCommandParserTest {
         assertEquals(44_458_845L, OfflineSpeechModels.find(OfflineSpeechModels.HINDI_VOSK_ID)!!.archiveBytes)
     }
 
+    @Test fun candidateModelCoverageDoesNotConflateEnglishKannadaOrCodeSwitching() {
+        val kannada = OfflineSpeechModels.find("indicconformer-kn")!!
+        val english = OfflineSpeechModels.find("vosk-en-in")!!
+        val hinglish = OfflineSpeechModels.find("hinglish")!!
+
+        assertEquals(setOf(SpeechLanguage.KANNADA), kannada.languages)
+        assertEquals(setOf(SpeechLanguage.ENGLISH), english.languages)
+        assertEquals(
+            setOf(SpeechLanguage.HINDI, SpeechLanguage.ENGLISH, SpeechLanguage.MIXED_HI_EN),
+            hinglish.languages,
+        )
+        assertFalse(kannada.availableOffline)
+        assertFalse(english.availableOffline)
+        assertFalse(hinglish.availableOffline)
+        assertTrue(hinglish.languages.none { it == SpeechLanguage.MIXED_HI_KN_EN })
+    }
+
+    @Test fun hindiRecognizerRemainsOnlyAvailableUntilKannadaRuntimeEvidencePasses() {
+        assertEquals(
+            listOf(OfflineSpeechModels.HINDI_VOSK_ID),
+            OfflineSpeechModels.all.filter { it.availableOffline }.map { it.id },
+        )
+        assertTrue(OfflineSpeechModels.find("indicconformer-kn")!!.unavailableReason!!.contains("peak RAM/CPU"))
+    }
+
+    @Test fun romanKannadaReviewedTextParsesWithoutClaimingKannadaAsr() {
+        val command = VoiceBillingCommandParser.parse("eradu kilo akki kodi") as VoiceBillingCommand.AddItem
+
+        assertEquals("akki", command.name)
+        assertEquals(2L, command.quantity)
+        assertEquals(MeasureUnit.KILOGRAM, command.unit)
+    }
+
+    @Test fun kannadaQuantityAndUnitProduceUnpricedFreeTextItem() {
+        val command = VoiceBillingCommandParser.parse("ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ ಕೊಡಿ") as VoiceBillingCommand.AddItem
+        val bill = applyConfirmedVoiceCommand(Bill(), command)
+
+        assertEquals("ಅಕ್ಕಿ", bill.lines.single().name)
+        assertEquals(2L, bill.lines.single().quantity)
+        assertEquals(MeasureUnit.KILOGRAM, bill.lines.single().unit)
+        assertEquals(PriceStatus.PRICE_REQUIRED, bill.lines.single().priceStatus)
+        assertNull(bill.payablePaise)
+    }
+
+    @Test fun numericProductNameSurvivesKannadaQuantityAndUnitParsing() {
+        val command = VoiceBillingCommandParser.parse("ಒಂದು ಪ್ಯಾಕೆಟ್ 3 Roses ಕೊಡಿ") as VoiceBillingCommand.AddItem
+
+        assertEquals("3 Roses", command.name)
+        assertEquals(1L, command.quantity)
+        assertEquals(MeasureUnit.PACKET, command.unit)
+    }
+
+    @Test fun supportedHindiKannadaTextMixParsesWithoutInventingValues() {
+        val command = VoiceBillingCommandParser.parse("दो packet साबुन ಕೊಡಿ") as VoiceBillingCommand.AddItem
+
+        assertEquals("साबुन", command.name)
+        assertEquals(2L, command.quantity)
+        assertEquals(MeasureUnit.PACKET, command.unit)
+    }
+
     @Test fun numberWordInsideProductNameIsPreserved() {
         val command = VoiceBillingCommandParser.parse("1 packet दो साबुन") as VoiceBillingCommand.AddItem
         assertEquals("दो साबुन", command.name)
@@ -47,6 +107,17 @@ class VoiceBillingCommandParserTest {
         assertEquals("चीनी", command.name)
         assertEquals(2L, command.quantity)
         assertEquals(MeasureUnit.KILOGRAM, command.unit)
+    }
+
+    @Test fun dozenAndQualifierRemainInTheFreeTextItemDescription() {
+        val command = VoiceBillingCommandParser.parse("Rin 1 dozen small") as VoiceBillingCommand.AddItem
+        assertEquals("Rin small", command.name)
+        assertEquals(1L, command.quantity)
+        assertEquals(MeasureUnit.DOZEN, command.unit)
+    }
+
+    @Test fun likelyHindiAsrConfusionIsNotSilentlyUsedAsAQuantity() {
+        assertTrue(VoiceBillingCommandParser.parse("है किलो चावल") is VoiceBillingCommand.Clarify)
     }
 
     @Test fun numericProductNamesArePreserved() {

@@ -1,0 +1,293 @@
+package com.svanamsofts.kiranichiti.voice
+
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineStream
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal interface KannadaAsrEngine : AutoCloseable {
+    fun recognize(samples: FloatArray): String
+}
+
+internal fun interface KannadaAsrEngineFactory {
+    fun create(files: VerifiedKannadaModelFiles): KannadaAsrEngine
+}
+
+/** Runtime and model validation is injectable so failure paths can be unit-tested without JNI. */
+internal class KannadaAsrEngineLoader(
+    private val abis: () -> Array<String> = { Build.SUPPORTED_ABIS },
+    private val runtimeProbe: () -> Unit = {
+        Class.forName("com.k2fsa.sherpa.onnx.OfflineRecognizer", true, KannadaAsrEngineLoader::class.java.classLoader)
+    },
+    private val engineFactory: KannadaAsrEngineFactory = KannadaAsrEngineFactory(::SherpaKannadaAsrEngine),
+) {
+    fun validateRuntime() {
+        val supported = setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        if (abis().none { it in supported }) {
+            throw KannadaModelPackException(KannadaModelPackFailure.UNSUPPORTED_ABI, "This device ABI is not included in the sherpa-onnx Android runtime.")
+        }
+        try {
+            runtimeProbe()
+        } catch (error: Exception) {
+            throw KannadaModelPackException(KannadaModelPackFailure.RUNTIME_UNAVAILABLE, "The sherpa-onnx Android runtime is unavailable.", error)
+        } catch (error: LinkageError) {
+            throw KannadaModelPackException(KannadaModelPackFailure.RUNTIME_UNAVAILABLE, "The sherpa-onnx Android runtime or native ABI library is unavailable.", error)
+        }
+    }
+
+    fun load(spec: KannadaModelPackSpec): KannadaAsrEngine {
+        val files = KannadaModelPackValidator.validate(spec)
+        validateRuntime()
+        return try {
+            engineFactory.create(files)
+        } catch (error: Exception) {
+            throw KannadaModelPackException(KannadaModelPackFailure.INITIALIZATION_FAILED, "The Kannada acoustic model could not initialize.", error)
+        } catch (error: LinkageError) {
+            throw KannadaModelPackException(KannadaModelPackFailure.INITIALIZATION_FAILED, "The Kannada acoustic model or native runtime could not initialize.", error)
+        }
+    }
+}
+
+private class SherpaKannadaAsrEngine(files: VerifiedKannadaModelFiles) : KannadaAsrEngine {
+    private val recognizer = OfflineRecognizer(
+        // Model paths are app-private filesystem paths, not APK assets. sherpa-onnx
+        // selects newFromFile when AssetManager is null.
+        assetManager = null,
+        config = OfflineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE_HZ, featureDim = 80, dither = 0f),
+            modelConfig = OfflineModelConfig(
+                nemo = OfflineNemoEncDecCtcModelConfig(model = files.model.absolutePath),
+                tokens = files.tokens.absolutePath,
+                numThreads = DEFAULT_NUM_THREADS,
+                provider = "cpu",
+            ),
+            decodingMethod = "greedy_search",
+        ),
+    )
+
+    override fun recognize(samples: FloatArray): String {
+        val stream: OfflineStream = recognizer.createStream()
+        return try {
+            stream.acceptWaveform(samples, SAMPLE_RATE_HZ)
+            recognizer.decode(stream)
+            recognizer.getResult(stream).text.trim()
+        } finally {
+            stream.release()
+        }
+    }
+
+    override fun close() = recognizer.release()
+
+    private companion object {
+        const val SAMPLE_RATE_HZ = 16_000
+        const val DEFAULT_NUM_THREADS = 2
+    }
+}
+
+/**
+ * Kannada CTC adapter. It is constructed only through an explicit model selection
+ * with a SHA-256/size manifest; no model download or extraction is performed.
+ */
+class OfflineKannadaSpeechRecognizer internal constructor(
+    private val modelPack: KannadaModelPackSpec,
+    private val listener: OfflineSpeechRecognizer.Listener,
+    private val engineLoader: KannadaAsrEngineLoader = KannadaAsrEngineLoader(),
+) : OfflineSpeechRecognizer {
+    override val descriptor: OfflineSpeechModel = requireNotNull(OfflineSpeechModels.find(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID))
+
+    private val lock = Any()
+    private val lifecycle = RecognitionCaptureLifecycle()
+    @Volatile private var engine: KannadaAsrEngine? = null
+    @Volatile private var active: Capture? = null
+    @Volatile private var closed = false
+    private var captureSequence = 0L
+
+    override suspend fun isModelAvailable(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            KannadaModelPackValidator.validate(modelPack)
+            engineLoader.validateRuntime()
+        }.isSuccess
+    }
+
+    override suspend fun prepare() = withContext(Dispatchers.IO) {
+        check(!closed) { "Kannada recognition is closed. Reopen the billing screen and retry." }
+        if (engine == null) {
+            val loaded = engineLoader.load(modelPack)
+            synchronized(lock) {
+                if (closed) loaded.close() else if (engine == null) engine = loaded else loaded.close()
+            }
+            check(!closed) { "Kannada recognition is closed. Reopen the billing screen and retry." }
+        }
+    }
+
+    override fun startListening(onCaptureStarted: (Long) -> Unit): Long {
+        check(!closed) { "Kannada recognition is closed." }
+        checkNotNull(engine) { "The verified Kannada model is not ready. Retry or use manual item entry." }
+        val minimumBuffer = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE_HZ,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        check(minimumBuffer > 0) { "The device does not support 16 kHz mono microphone capture." }
+        val recorder = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            SAMPLE_RATE_HZ,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minimumBuffer, BUFFER_SAMPLES * 2),
+        )
+        check(recorder.state == AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            "The microphone could not be initialized for Kannada recognition."
+        }
+
+        val capture = synchronized(lock) {
+            check(!closed) { recorder.release(); "Kannada recognition is closed." }
+            check(active == null) { recorder.release(); "Recording is already active." }
+            Capture(++captureSequence, recorder).also { active = it; lifecycle.begin(it.id) }
+        }
+        try {
+            recorder.startRecording()
+            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "The microphone did not start." }
+            onCaptureStarted(capture.id)
+            Thread({ captureAudio(capture) }, "kuberr-kannada-asr-${capture.id}").apply {
+                isDaemon = true
+                start()
+            }
+            return capture.id
+        } catch (error: Exception) {
+            capture.cancelled = true
+            finishCapture(capture)
+            if (error is SecurityException) throw IllegalStateException(VoiceCaptureMessages.MICROPHONE_PERMISSION_DENIED, error)
+            throw IllegalStateException(VoiceCaptureMessages.KANNADA_RECORDING_FAILED, error)
+        } catch (error: LinkageError) {
+            capture.cancelled = true
+            finishCapture(capture)
+            throw IllegalStateException(VoiceCaptureMessages.KANNADA_RECORDING_FAILED, error)
+        }
+    }
+
+    private fun captureAudio(capture: Capture) {
+        val samples = ArrayList<FloatArray>()
+        var sampleCount = 0
+        val buffer = ShortArray(BUFFER_SAMPLES)
+        var failure: Throwable? = null
+        try {
+            while (!capture.cancelled && !capture.stopRequested && sampleCount < MAX_CAPTURE_SAMPLES) {
+                val count = capture.recorder.read(buffer, 0, minOf(buffer.size, MAX_CAPTURE_SAMPLES - sampleCount), AudioRecord.READ_BLOCKING)
+                if (count > 0) {
+                    samples += FloatArray(count) { buffer[it] / PCM_SCALE }
+                    sampleCount += count
+                } else if (capture.stopRequested || capture.cancelled) {
+                    break
+                } else {
+                    throw IllegalStateException("Microphone read failed ($count).")
+                }
+            }
+        } catch (error: Throwable) {
+            if (!capture.cancelled && !capture.stopRequested) failure = error
+        }
+
+        try {
+            if (failure == null && !capture.cancelled) {
+                val audio = FloatArray(sampleCount)
+                var offset = 0
+                samples.forEach { chunk -> chunk.copyInto(audio, offset).also { offset += chunk.size } }
+                if (audio.isEmpty()) {
+                    finishWithError(capture, VoiceCaptureMessages.NO_CLEAR_SPEECH)
+                } else {
+                    val text = requireNotNull(engine).recognize(audio)
+                    if (text.isBlank()) finishWithError(capture, VoiceCaptureMessages.NO_CLEAR_SPEECH)
+                    else finishWithFinal(capture, text)
+                }
+            } else if (failure != null) {
+                finishWithError(capture, VoiceCaptureMessages.KANNADA_RECOGNITION_FAILED, failure)
+            }
+        } catch (error: Throwable) {
+            finishWithError(capture, VoiceCaptureMessages.KANNADA_RECOGNITION_FAILED, error)
+        } finally {
+            finishCapture(capture)
+        }
+    }
+
+    private fun finishWithFinal(capture: Capture, text: String) {
+        val shouldDeliver = lifecycle.finish(capture.id, text)
+        val isCurrent = synchronized(lock) {
+            if (active !== capture || capture.cancelled) false else { active = null; true }
+        }
+        if (shouldDeliver && isCurrent) {
+            listener.onCaptureFinalTranscript(text, capture.id, deliver = true)
+        }
+    }
+
+    private fun finishWithError(capture: Capture, message: String, cause: Throwable? = null) {
+        val shouldDeliver = lifecycle.fail(capture.id)
+        val isCurrent = synchronized(lock) {
+            if (active !== capture || capture.cancelled) false else { active = null; true }
+        }
+        if (shouldDeliver && isCurrent) listener.onRecognitionError(message, capture.id)
+    }
+
+    private fun finishCapture(capture: Capture) {
+        runCatching { if (capture.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) capture.recorder.stop() }
+        capture.recorder.release()
+        val closeEngine = synchronized(lock) {
+            if (active === capture) active = null
+            closed && active == null
+        }
+        if (closeEngine) releaseEngine()
+    }
+
+    override fun stopListening() {
+        val capture = active ?: return
+        capture.stopRequested = true
+        runCatching { if (capture.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) capture.recorder.stop() }
+    }
+
+    override fun cancelListening() {
+        val capture = active ?: return
+        capture.cancelled = true
+        capture.stopRequested = true
+        lifecycle.cancel(capture.id)
+        runCatching { if (capture.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) capture.recorder.stop() }
+    }
+
+    override fun close() {
+        val capture = synchronized(lock) {
+            if (closed) return
+            closed = true
+            active?.also { it.cancelled = true; it.stopRequested = true; lifecycle.cancel(it.id) }
+        }
+        capture?.let { runCatching { if (it.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.recorder.stop() } }
+        if (capture == null) releaseEngine()
+    }
+
+    private fun releaseEngine() {
+        synchronized(lock) {
+            if (active != null) return
+            engine?.close()
+            engine = null
+        }
+    }
+
+    private class Capture(val id: Long, val recorder: AudioRecord) {
+        @Volatile var stopRequested = false
+        @Volatile var cancelled = false
+    }
+
+    private companion object {
+        const val SAMPLE_RATE_HZ = 16_000
+        const val BUFFER_SAMPLES = 4_096
+        const val PCM_SCALE = 32_768f
+        const val MAX_CAPTURE_SAMPLES = SAMPLE_RATE_HZ * 45
+    }
+}

@@ -36,6 +36,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("com.alphacephei:vosk-android:0.3.70")
+    // Local, checksum-pinned offline runtime. Kannada stays opt-in and no model is bundled.
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     kapt("androidx.room:room-compiler:2.8.5")

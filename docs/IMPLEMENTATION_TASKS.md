@@ -44,3 +44,13 @@
 - [ ] Release 4: conversational commands, safety confirmation and speaker signal.
 - [ ] Release 5: customer, supplier, expense and reporting workflows.
 - [ ] Release 6: encryption, backup, offline licensing, device and real-shop QA.
+
+## Release 3 — candidate evaluation and reviewed-text normalization
+
+- [x] Record Kannada, Indian English, and Hindi-English candidate coverage independently; keep candidates without target-device resource and accuracy evidence unavailable and do not infer Kannada code-switch support.
+- [x] Add Roman Kannada whole-number quantity terms to reviewed-transcript parsing without changing acoustic model claims or billing safeguards.
+- [x] Add isolated sherpa-onnx 2.0.4 Android runtime and opt-in IndicConformer CTC adapter with local model size/SHA validation, runtime/ABI/init failure reporting and capture lifecycle protection; model remains disabled pending supplied verified weights and device acceptance.
+- [ ] Run unit tests and GitHub Actions for the adapter integration; no local Gradle build is permitted for this work.
+- [ ] Measure target-device model load, RAM, CPU, latency and thermal behavior using `docs/KANNADA_DEVICE_ACCEPTANCE.md`.
+- [ ] Evaluate Kannada with consented Vijayapura recordings before claiming local North Karnataka accuracy.
+- [ ] Validate Roman Kannada vocabulary and parser cases with local sellers; written seeds remain `NEEDS_LOCAL_VALIDATION` until then.

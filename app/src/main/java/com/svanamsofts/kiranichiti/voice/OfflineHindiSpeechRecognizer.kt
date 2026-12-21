@@ -226,15 +226,26 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
 
 /** Explicit selector: unavailable language/model IDs fail locally with a seller-readable reason. */
 object OfflineSpeechRecognizerFactory {
-    fun create(context: Context, modelId: String, listener: OfflineSpeechRecognizer.Listener): OfflineSpeechRecognizer {
-        val descriptor = OfflineSpeechModels.find(modelId)
-            ?: throw IllegalArgumentException("This offline speech model is not known to KUBERR KIRANA.")
-        if (!descriptor.availableOffline) {
-            throw IllegalStateException(descriptor.unavailableReason ?: "This speech model is not available offline.")
-        }
-        return when (modelId) {
-            OfflineSpeechModels.HINDI_VOSK_ID -> OfflineHindiSpeechRecognizer(context, listener)
-            else -> throw IllegalStateException("This offline speech model has no installed recognizer.")
+    fun create(
+        context: Context,
+        modelId: String,
+        listener: OfflineSpeechRecognizer.Listener,
+        enableKannada: Boolean = false,
+        kannadaModelPack: KannadaModelPackSpec? = null,
+    ): OfflineSpeechRecognizer {
+        return when (OfflineSpeechModelSelector.select(modelId, enableKannada)) {
+            OfflineSpeechBackend.HINDI_VOSK -> {
+                check(requireNotNull(OfflineSpeechModels.find(modelId)).availableOffline) {
+                    "The selected Hindi speech model is not installed offline."
+                }
+                OfflineHindiSpeechRecognizer(context, listener)
+            }
+            OfflineSpeechBackend.KANNADA_SHERPA -> {
+                val spec = requireNotNull(kannadaModelPack) {
+                    "A verified local Kannada model pack and SHA-256 manifest are required."
+                }
+                OfflineKannadaSpeechRecognizer(spec, listener)
+            }
         }
     }
 }

@@ -9,6 +9,14 @@ class BillTest {
         assertEquals(2400L, line.amountPaise)
     }
 
+    @Test fun dozenIsThePricedUnitAndQuantityMultipliesByConfirmedRate() {
+        val line = BillLine(name = "Soap", quantity = 2, unit = MeasureUnit.DOZEN).confirmPrice(1_200)
+        val bill = Bill().add(line)
+        assertEquals("dozen", line.unit.label)
+        assertEquals(2_400L, line.amountPaise)
+        assertEquals(2_400L, bill.payablePaise)
+    }
+
     @Test fun moneyParsingPreservesPaiseAndRejectsFractionsOfPaise() {
         assertEquals(1L, parseRupeesPaise("0.01"))
         assertEquals(100_001L, parseRupeesPaise("1000.01"))

@@ -4,6 +4,12 @@ Vosk Android API 0.3.70
 Copyright Alpha Cephei Inc. Licensed under the Apache License, Version 2.0.
 Source: https://github.com/alphacep/vosk-api
 
+sherpa-onnx Android runtime 2.0.4
+Copyright sherpa-onnx contributors. Licensed under Apache License 2.0.
+Source: https://github.com/k2-fsa/sherpa-onnx
+Bundled AAR SHA-256: 1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc
+The runtime is used for local inference only. No audio or model request is sent over a network.
+
 vosk-model-small-hi-0.22
 Copyright Alpha Cephei Inc. Licensed under the Apache License, Version 2.0.
 Source and model information: https://alphacephei.com/vosk/models

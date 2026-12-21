@@ -9,4 +9,4 @@
 | 5 Shop finance | Khata, customer payments, supplier payments, expenses, reports, cash reconciliation | High | Ledger/reconciliation tests |
 | 6 Hardening | Encryption, backup/restore, offline Ed25519 licensing, TTS evaluation, device/real-shop QA, signed release | Very high | Migration/restore/device reports; signing and release evidence |
 
-Release 1 is the active implementation milestone. Later releases must not be represented as working features before implementation and verification.
+Phase 2C offline Hindi voice implementation passed GitHub Actions; device acceptance is pending and does not block Release 3 development. Release 3 / M4 is the next active implementation milestone. No Kannada, English, or mixed-language acoustic recognition is represented as working until model and device evidence passes.

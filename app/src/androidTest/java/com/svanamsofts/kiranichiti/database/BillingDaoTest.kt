@@ -140,6 +140,19 @@ class BillingDaoTest {
         assertEquals(null, restored?.bill?.payablePaise)
     }
 
+    @Test fun openDraftKeepsUnpricedDozenItemAndUnitAfterReload() = runBlocking {
+        val repository = BillingRepository(dao)
+        val line = BillLine(name = "Soap", quantity = 2, unit = MeasureUnit.DOZEN)
+        val draft = Bill(id = "unpriced-dozen-draft").add(line)
+
+        repository.save(draft, details = "Draft saved")
+        val loaded = requireNotNull(repository.load(draft.id)).bill
+
+        assertEquals(MeasureUnit.DOZEN, loaded.lines.single().unit)
+        assertNull(loaded.lines.single().unitPricePaise)
+        assertEquals("PRICE_REQUIRED", dao.activeItems(draft.id).single().priceStatus)
+    }
+
     private suspend fun BillingDao.activeItemsOrEmpty(id: String): List<BillItemEntity> = runCatching { activeItems(id) }.getOrDefault(emptyList())
     private fun header() = BillEntity("bill-1", "KC-1", "OPEN", "Shop", 1, 1, 0, 0, 0)
     private fun item(line: String, bill: String) = BillItemEntity("$bill:$line", line, bill, null, "Tea", 1, "PIECE", 100, "CONFIRMED", true, 1, 1)

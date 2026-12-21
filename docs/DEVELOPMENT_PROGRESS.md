@@ -168,3 +168,25 @@ Changed visible app name, home heading, receipt/PDF header, share labels, CI art
 **Parser and corpus:** Decimal quantities and Hindi/Kannada half-quantity wording with a recognized unit now ask for clarification rather than being truncated to an integer. The billing domain remains unchanged. Added a written 25-case corpus covering language varieties, mixed phrases, units, corrections, previous-item references and price safety. Every entry is `NEEDS_LOCAL_VALIDATION`; recognition and outcome fields are empty. These are not recordings or accuracy results.
 
 **Verification:** `git diff --check` passed. The 25-row corpus parsed with consistent columns and empty actual-recognition/outcome fields; Android manifest XML and model archive integrity checks passed; workflow YAML parsed and contains no emulator or connected instrumentation test step. `./gradlew --no-daemon testDebugUnitTest` and `assembleDebug` both exited 127 before Gradle started because Java is unavailable; no Kotlin tests or APK build ran. GitHub Actions has not run this uncommitted work. No physical-device, microphone, multilingual ASR, resource-use or accuracy evidence exists.
+
+## 2026-12-21 — Release 3 first deliverable and reviewed Roman Kannada text
+
+**Model evaluation record:** Compared the existing Kannada IndicConformer, Indian English Vosk, Hinglish Swift and sherpa-onnx English candidate notes independently. Kannada export provenance, model-specific redistribution, Android packaging and device performance remain unresolved. Hinglish coverage is Hindi-English only and does not establish Kannada code switching. No candidate was enabled or bundled; Hindi remains the only available acoustic model.
+
+**Implementation:** Added common Roman Kannada whole-number terms and command endings to the reviewed transcript parser. Unknown item names continue through the existing free-text and seller review flow; no price, catalogue product, or model capability is inferred. Added tests for Roman Kannada quantity parsing and independent candidate-language declarations.
+
+**Verification:** The changed files pass a scoped `git diff --check` with CRLF-aware whitespace handling; no conflict markers were found. No Gradle build or test suite was run. Written Roman Kannada cases and all local speech data remain `NEEDS_LOCAL_VALIDATION`; acoustic Kannada, English and mixed-language recognition remain unsupported/unverified.
+
+## 2026-12-21 — M4 isolated sherpa-onnx adapter
+
+**Implemented:** Added the sherpa-onnx 2.0.4 Android AAR with verified release SHA-256 and Apache-2.0 attribution. Added an opt-in CPU IndicConformer CTC adapter behind explicit model selection, local manifest validation (required files, byte counts and SHA-256), ABI/runtime and initialization failure reporting, and capture-ID/cancel/duplicate/exactly-once protections. Hindi remains the app default. No Kannada acoustic weights or network functionality were added. Added focused unit test sources and a reproducible device acceptance procedure.
+
+**Verification:** No local Gradle build or tests were run, as required. GitHub Actions could not be started or queried from this environment; CI result is unavailable. Source and device behavior remain uncompiled/unverified. Kannada, English and mixed-language acoustic recognition, model load, memory, CPU, latency, thermal behavior and accuracy are not claimed. Device procedure: `docs/KANNADA_DEVICE_ACCEPTANCE.md`.
+
+## 2026-12-21 — M4 Kannada model gate and parser safety coverage
+
+**Candidate evidence:** The official AI4Bharat Kannada IndicConformer card identifies a Kannada 120M-parameter acoustic model with 16 kHz mono input and NeMo inference; its source license is MIT. The community sherpa-onnx INT8 CTC export documents source checkpoint provenance, a 198 MB Kannada file, Apache-2.0 export metadata, and Android Kotlin use. sherpa-onnx is an alternate runtime, not Vosk-compatible. The 2-thread sample is not a measured minimum. No Kannada-specific peak RAM/CPU, target-device thermal, or Vijayapura speech accuracy result was available in the candidate evidence.
+
+**Implementation state:** Updated the model catalog with the actual export candidate and its blockers, while keeping Hindi as the only available model. Added unit tests for Kannada result de-duplication, Kannada quantity parsing, numeric product names, Hindi-Kannada reviewed text, and Hindi-only availability. These tests describe parser/gate behavior and do not prove acoustic recognition.
+
+**Verification:** No Gradle build or tests were run. GitHub Actions could not be dispatched from this workspace because GitHub CLI/Actions credentials are unavailable; the working-tree changes are not published, so a remote run could not test them. No conflict markers remain in changed files; scoped CRLF-aware `git diff --check` passes. Model integration remains blocked on Android resource and local acoustic acceptance evidence.

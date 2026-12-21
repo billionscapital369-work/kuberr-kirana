@@ -50,6 +50,10 @@ This plan continues the existing single Android application module and its Kotli
 2. Add conservative Kannada script/Roman Kannada and Hindi/English normalization that preserves unknown product names.
 3. Expand dataset with locally validated Vijayapura recordings, held-out speakers, noise, speed, and similar-sounding cases.
 
+**Current deliverable:** The strongest Kannada candidate is AI4Bharat IndicConformer Kannada exported as INT8 CTC for sherpa-onnx. The source is a 120M-parameter Kannada model under MIT; the documented Android path uses sherpa-onnx's Kotlin AAR and the exported Kannada file is about 198 MB. Target-device peak RAM/CPU and Kannada accuracy are not evidenced, so the catalog keeps it unavailable. Roman Kannada number terms are accepted only in reviewed transcript text; this does not change acoustic model availability. See `SPEECH_ARCHITECTURE.md` for evidence links and remaining gates.
+
+**M4 implementation update (2026-12-21):** Added the sherpa-onnx Android 2.0.4 AAR locally with a recorded SHA-256 and wired an isolated opt-in Kannada CTC adapter. The adapter validates a locally supplied model/token pair and runtime/ABI before initialization and uses capture-result safeguards. Hindi remains the UI default; Kannada model weights were not downloaded or bundled. Focused JVM tests were added but not executed, and GitHub Actions has not verified this working tree. Next evidence gates are CI compilation/tests and `KANNADA_DEVICE_ACCEPTANCE.md`; no Kannada recognition, performance or accuracy claim is made.
+
 ### M5 — Conversational billing safety
 
 1. Add deterministic `ADD_ITEM`, quantity/unit changes, `SET_VALUE`, price setting, removal, restore, and reference resolution.

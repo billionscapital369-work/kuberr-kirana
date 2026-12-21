@@ -15,6 +15,10 @@ object VoiceCaptureMessages {
         "On-device Hindi speech recognition failed. Retry or enter the item manually."
     const val NO_CLEAR_SPEECH =
         "No clear speech was detected. Retry or enter the item manually."
+    const val KANNADA_RECORDING_FAILED =
+        "Kannada voice recording could not start or was interrupted. Retry or enter the item manually."
+    const val KANNADA_RECOGNITION_FAILED =
+        "On-device Kannada speech recognition failed. Retry or enter the item manually."
 
     fun recordingFailure(error: Throwable): String = when (error) {
         is SecurityException -> MICROPHONE_PERMISSION_DENIED

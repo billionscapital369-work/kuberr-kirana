@@ -22,4 +22,13 @@ class RecognitionResultGateTest {
         assertTrue(gate.onCaptureFinal("tea two packets"))
         assertFalse(gate.onCaptureFinal("tea two packets"))
     }
+
+    @Test fun kannadaEndpointIsDeliveredOnceAndSuppressedAtCaptureFinal() {
+        val gate = RecognitionResultGate()
+        val recognized = "ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ"
+
+        assertTrue(gate.onEndpointResult(recognized))
+        assertFalse(gate.onEndpointResult(recognized))
+        assertFalse(gate.onCaptureFinal(recognized))
+    }
 }

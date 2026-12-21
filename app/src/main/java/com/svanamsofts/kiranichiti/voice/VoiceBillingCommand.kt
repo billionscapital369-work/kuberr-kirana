@@ -22,6 +22,10 @@ object VoiceBillingCommandParser {
         "six" to 6L, "seven" to 7L, "eight" to 8L, "nine" to 9L, "ten" to 10L,
         "ಒಂದು" to 1L, "ಎರಡು" to 2L, "ಮೂರು" to 3L, "ನಾಲ್ಕು" to 4L, "ಐದು" to 5L,
         "ಆರು" to 6L, "ಏಳು" to 7L, "ಎಂಟು" to 8L, "ಒಂಬತ್ತು" to 9L, "ಹತ್ತು" to 10L,
+        // Roman Kannada is accepted only as reviewed transcript text; this does
+        // not imply that the bundled Hindi acoustic model recognizes it.
+        "ondu" to 1L, "eradu" to 2L, "mooru" to 3L, "naalku" to 4L, "naalaku" to 4L,
+        "aidu" to 5L, "aaru" to 6L, "elu" to 7L, "entu" to 8L, "ombattu" to 9L, "hattu" to 10L,
     )
 
     private val units = listOf(
@@ -68,7 +72,7 @@ object VoiceBillingCommandParser {
         listOf(quantityMatch.start to quantityMatch.end, unitMatch.start to unitMatch.end)
             .sortedByDescending { it.first }
             .forEach { (tokenStart, tokenEnd) -> name = name.replaceRange(tokenStart, tokenEnd, " ") }
-        listOf("add", "give", "put", "of", "the", "please", "item", "दालो", "डालो", "दे", "दीजिए", "देना", "की", "का", "के", "को", "ಮಾಡಿ", "ಕೊಡಿ", "ಹಾಕಿ")
+        listOf("add", "give", "put", "of", "the", "please", "item", "दालो", "डालो", "दे", "दीजिए", "देना", "की", "का", "के", "को", "ಮಾಡಿ", "ಕೊಡಿ", "ಹಾಕಿ", "kodi", "haaki", "haki")
             .forEach { name = name.replace(wholeWord(it), " ") }
         name = name.replace(Regex("\\s+"), " ")
             .trim { it.isWhitespace() || it in ".,;:!?\"'" }
@@ -150,9 +154,10 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill =
 
 
 /** Replaces a selected row only after the full replacement line has passed BillLine validation. */
-fun replaceLineFromVoice(bill: Bill, lineId: String, command: VoiceBillingCommand.AddItem): Bill {
+fun replaceLineFromVoice(bill: Bill, lineId: String, command: VoiceBillingCommand): Bill {
+    require(command is VoiceBillingCommand.AddItem) { "A correction must identify a replacement item." }
     val existing = bill.lines.singleOrNull { it.lineId == lineId }
-        ?: throw IllegalArgumentException("The item being corrected is no longer active.")
+        ?: throw IllegalArgumentException("The item being corrected is no longer on this bill.")
     val replacement = existing.copy(
         name = command.name,
         originalSpokenText = command.transcript,
