@@ -44,7 +44,7 @@ class VoiceBillingCommandParserTest {
             listOf(OfflineSpeechModels.HINDI_VOSK_ID),
             OfflineSpeechModels.all.filter { it.availableOffline }.map { it.id },
         )
-        assertTrue(OfflineSpeechModels.find("indicconformer-kn")!!.unavailableReason!!.contains("peak RAM/CPU"))
+        assertTrue(OfflineSpeechModels.find("indicconformer-kn")!!.unavailableReason!!.contains("verified SHA-256 manifest"))
     }
 
     @Test fun romanKannadaReviewedTextParsesWithoutClaimingKannadaAsr() {
