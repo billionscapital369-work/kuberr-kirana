@@ -22,6 +22,10 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
     @Volatile private var model: Model? = null
     @Volatile private var recognizer: Recognizer? = null
     @Volatile private var speechService: SpeechService? = null
+    @Volatile private var captureSequence = 0L
+    @Volatile private var activeCaptureId: Long? = null
+    @Volatile private var finalCallbackDelivered = false
+    private val resultGate = RecognitionResultGate()
     @Volatile private var closed = false
 
     override suspend fun isModelAvailable(): Boolean = withContext(Dispatchers.IO) {
@@ -51,47 +55,66 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
         }
     }
 
-    override fun startListening() {
+    override fun startListening(onCaptureStarted: (Long) -> Unit): Long {
         check(!closed) { "Voice recognition is closed." }
         val loadedModel = checkNotNull(model) { "The Hindi speech model is not ready. Retry." }
         check(speechService == null) { "Recording is already active." }
+        val captureId = synchronized(resourceLock) {
+            check(activeCaptureId == null) { "Recording is already active." }
+            (++captureSequence).also { activeCaptureId = it; finalCallbackDelivered = false; resultGate.reset() }
+        }
+        onCaptureStarted(captureId)
         try {
             val currentRecognizer = Recognizer(loadedModel, SAMPLE_RATE_HZ.toFloat())
             recognizer = currentRecognizer
             val service = SpeechService(currentRecognizer, SAMPLE_RATE_HZ.toFloat())
             speechService = service
             val started = service.startListening(object : RecognitionListener {
-                override fun onPartialResult(hypothesis: String) = listener.onPartialTranscript(readText(hypothesis))
+                override fun onPartialResult(hypothesis: String) {
+                    if (isActiveCapture(captureId)) listener.onPartialTranscript(readText(hypothesis), captureId)
+                }
                 override fun onResult(hypothesis: String) {
                     val text = readText(hypothesis)
-                    if (text.isNotBlank()) listener.onPartialTranscript(text)
+                    if (isActiveCapture(captureId) && resultGate.onEndpointResult(text)) listener.onFinalTranscript(text, captureId)
                 }
                 override fun onFinalResult(hypothesis: String) {
                     val text = readText(hypothesis)
-                    if (text.isNotBlank()) listener.onFinalTranscript(text)
+                    if (isActiveCapture(captureId) && markFinalCallback(captureId)) {
+                        listener.onCaptureFinalTranscript(text, captureId, resultGate.onCaptureFinal(text))
+                        clearActiveCapture(captureId)
+                    }
                 }
                 override fun onError(exception: Exception) {
                     Log.w(TAG, "On-device Hindi recognition failed", exception)
-                    releaseCapture(cancel = true)
-                    releaseModelResources()
-                    listener.onRecognitionError(VoiceCaptureMessages.recognitionFailure(exception))
+                    if (isActiveCapture(captureId) && markFinalCallback(captureId)) {
+                        clearActiveCapture(captureId); releaseCapture(cancel = true); releaseModelResources()
+                        listener.onRecognitionError(VoiceCaptureMessages.recognitionFailure(exception), captureId)
+                    }
                 }
                 override fun onTimeout() {
-                    releaseCapture(cancel = true)
-                    releaseModelResources()
-                    listener.onRecognitionError(VoiceCaptureMessages.NO_CLEAR_SPEECH)
+                    if (isActiveCapture(captureId) && markFinalCallback(captureId)) {
+                        clearActiveCapture(captureId); releaseCapture(cancel = true); releaseModelResources()
+                        listener.onRecognitionError(VoiceCaptureMessages.NO_CLEAR_SPEECH, captureId)
+                    }
                 }
             })
             check(started) { "Could not start the microphone. Retry." }
+            return captureId
         } catch (error: Exception) {
-            releaseCapture(cancel = true)
-            releaseModelResources()
+            clearActiveCapture(captureId); releaseCapture(cancel = true); releaseModelResources()
             throw IllegalStateException(VoiceCaptureMessages.recordingFailure(error), error)
         } catch (error: LinkageError) {
-            releaseCapture(cancel = true)
-            releaseModelResources()
+            clearActiveCapture(captureId); releaseCapture(cancel = true); releaseModelResources()
             throw IllegalStateException(VoiceCaptureMessages.RECORDING_FAILED, error)
         }
+    }
+
+    private fun isActiveCapture(id: Long): Boolean = activeCaptureId == id
+    private fun markFinalCallback(id: Long): Boolean = synchronized(resourceLock) {
+        if (activeCaptureId != id || finalCallbackDelivered) false else { finalCallbackDelivered = true; true }
+    }
+    private fun clearActiveCapture(id: Long) {
+        synchronized(resourceLock) { if (activeCaptureId == id) activeCaptureId = null }
     }
 
     /** Stop and deliver the final transcript. The AudioRecord is released immediately. */
@@ -108,6 +131,7 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
 
     /** Used for lifecycle interruption: stop without accepting a partial command. */
     override fun cancelListening() {
+        synchronized(resourceLock) { activeCaptureId = null; finalCallbackDelivered = true }
         releaseCapture(cancel = true)
         releaseModelResources()
     }
@@ -116,6 +140,8 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
         synchronized(resourceLock) {
             if (closed) return
             closed = true
+            activeCaptureId = null
+            finalCallbackDelivered = true
             releaseCapture(cancel = true)
             releaseModelResources()
         }

@@ -18,7 +18,7 @@ fun parseSignedRupeesPaise(text: String): Long {
 enum class PriceStatus { PRICE_REQUIRED, CONFIRMED }
 
 enum class MeasureUnit(val label: String) {
-    PIECE("pc"), PACKET("packet"), GRAM("g"), KILOGRAM("kg"), MILLILITRE("ml"), LITRE("L")
+    PIECE("pc"), PACKET("packet"), DOZEN("dozen"), GRAM("g"), KILOGRAM("kg"), MILLILITRE("ml"), LITRE("L")
 }
 
 data class BillLine(

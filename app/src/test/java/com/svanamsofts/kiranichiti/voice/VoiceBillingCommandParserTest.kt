@@ -30,6 +30,19 @@ class VoiceBillingCommandParserTest {
         assertEquals(MeasureUnit.KILOGRAM, command.unit)
     }
 
+    @Test fun numericProductNamesArePreserved() {
+        listOf("7up", "5 Star", "3 Roses", "10 Minute").forEach { name ->
+            val command = VoiceBillingCommandParser.parse("1 packet $name") as VoiceBillingCommand.AddItem
+            assertEquals(name, command.name)
+            assertEquals(1L, command.quantity)
+        }
+    }
+
+    @Test fun onlyQuantityTokenIsRemovedFromProductName() {
+        val command = VoiceBillingCommandParser.parse("5 Star 1 packet") as VoiceBillingCommand.AddItem
+        assertEquals("5 Star", command.name)
+    }
+
     @Test fun wholeWordRegexHandlesDevanagariKannadaAndLatinText() {
         val hindi = VoiceBillingCommandParser.parse("दो किलो चीनी डालो") as VoiceBillingCommand.AddItem
         val kannada = VoiceBillingCommandParser.parse("ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ ಕೊಡಿ") as VoiceBillingCommand.AddItem

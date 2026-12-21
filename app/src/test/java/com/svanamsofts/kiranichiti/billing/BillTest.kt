@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BillTest {
+    @Test fun dozenUnitUsesSellerConfirmedRate() {
+        val line = BillLine(name = "Soap", quantity = 2, unit = MeasureUnit.DOZEN).confirmPrice(1200)
+        assertEquals(2400L, line.amountPaise)
+    }
+
     @Test fun moneyParsingPreservesPaiseAndRejectsFractionsOfPaise() {
         assertEquals(1L, parseRupeesPaise("0.01"))
         assertEquals(100_001L, parseRupeesPaise("1000.01"))

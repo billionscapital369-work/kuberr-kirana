@@ -31,10 +31,12 @@ object VoiceBillingCommandParser {
         UnitWord(MeasureUnit.LITRE, listOf("litres", "liters", "litre", "liter", "l", "लीटर", "ಲಿಟರ್", "ಲೀಟರ್")),
         UnitWord(MeasureUnit.MILLILITRE, listOf("millilitres", "milliliters", "millilitre", "milliliter", "ml", "मिलीलीटर", "ಮಿಲಿಲೀಟರ್")),
         UnitWord(MeasureUnit.PIECE, listOf("pieces", "piece", "pc", "नग", "ಪೀಸ್")),
+        UnitWord(MeasureUnit.DOZEN, listOf("dozens", "dozen", "दर्जन", "ಡಜನ್")),
     ).sortedByDescending { word -> word.words.maxOf(String::length) }
 
     fun parse(transcript: String): VoiceBillingCommand {
-        val text = normalizeDigits(transcript).trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        val source = normalizeDigits(transcript).trim()
+        val text = source.lowercase(Locale.ROOT)
         if (text.isBlank()) return VoiceBillingCommand.Clarify("I could not hear words. Retry or enter the item manually.")
         val fractionalQuantity = Regex("\\d+[.,]\\d+|(?<![\\p{L}])(डेढ़|ढाई|आधा|अर्धा|ಅರ್ಧ)(?![\\p{L}])")
         if (fractionalQuantity.containsMatchIn(text) && findUnit(text) != null) {
@@ -52,41 +54,48 @@ object VoiceBillingCommandParser {
         if (changeQuantity) {
             val number = findFirstNumber(text)
                 ?: return VoiceBillingCommand.Clarify("What quantity should I set for the previous item?")
-            return VoiceBillingCommand.SetPreviousQuantity(number.first)
+            return VoiceBillingCommand.SetPreviousQuantity(number.value)
         }
         if (refersToPrevious) return VoiceBillingCommand.Clarify("Please say whether to change, remove, or restore the previous item.")
 
-        val quantityMatch = findFirstNumber(text)
-            ?: return VoiceBillingCommand.Clarify("I could not identify a quantity. Edit the transcript or enter the item manually.")
         val unitMatch = findUnit(text)
             ?: return VoiceBillingCommand.Clarify("Which unit should I use? Say a unit such as kg, packet, litre, or piece.")
-
-        var name = normalizeDigits(transcript).trim()
-        name = name.replace(wholeWord(quantityMatch.second), " ")
-        name = name.replace(wholeWord(unitMatch.second), " ")
+        val quantityMatch = findQuantityForUnit(text, unitMatch.start)
+            ?: return VoiceBillingCommand.Clarify("I could not identify a quantity. Edit the transcript or enter the item manually.")
+        if (quantityMatch.value <= 0)
+            return VoiceBillingCommand.Clarify("I could not confidently identify the quantity. Please repeat or correct it.")
+        var name = source
+        listOf(quantityMatch.start to quantityMatch.end, unitMatch.start to unitMatch.end)
+            .sortedByDescending { it.first }
+            .forEach { (tokenStart, tokenEnd) -> name = name.replaceRange(tokenStart, tokenEnd, " ") }
         listOf("add", "give", "put", "of", "the", "please", "item", "दालो", "डालो", "दो", "दे", "दीजिए", "देना", "की", "का", "के", "को", "ಮಾಡಿ", "ಕೊಡಿ", "ಹಾಕಿ")
             .forEach { name = name.replace(wholeWord(it), " ") }
         name = name.replace(Regex("\\s+"), " ")
             .trim { it.isWhitespace() || it in ".,;:!?\"'" }
         if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
-        return VoiceBillingCommand.AddItem(name, quantityMatch.first, unitMatch.first, transcript.trim())
+        return VoiceBillingCommand.AddItem(name, quantityMatch.value, unitMatch.unit, transcript.trim())
     }
 
-    private fun findFirstNumber(text: String): Pair<Long, String>? {
-        Regex("\\d+").find(text)?.let { match ->
-            val value = match.value.toLongOrNull()?.takeIf { it > 0 } ?: return null
-            return value to match.value
-        }
-        return numberWords.entries.mapNotNull { (word, number) ->
-            Regex("(?<![\\p{L}])${Regex.escape(word)}(?![\\p{L}])").find(text)?.let { Triple(it.range.first, number, it.value) }
-        }.minByOrNull { it.first }?.let { it.second to it.third }
-    }
+    private data class NumberMatch(val value: Long, val token: String, val start: Int, val end: Int)
+    private data class UnitMatch(val unit: MeasureUnit, val token: String, val start: Int, val end: Int)
 
-    private fun findUnit(text: String): Pair<MeasureUnit, String>? = units.firstNotNullOfOrNull { unit ->
-        unit.words.firstNotNullOfOrNull { word ->
-            Regex("(?<![\\p{L}])${Regex.escape(word)}(?![\\p{L}])").find(text)?.let { unit.unit to it.value }
+    private fun findNumberMatches(text: String): List<NumberMatch> {
+        val numeric = Regex("(?<![\\p{L}])\\d+(?![\\p{L}])").findAll(text).mapNotNull { match ->
+            match.value.toLongOrNull()?.takeIf { it > 0 }?.let { NumberMatch(it, match.value, match.range.first, match.range.last + 1) }
         }
+        val words = numberWords.mapNotNull { (word, number) ->
+            wholeWord(word).find(text)?.let { NumberMatch(number, it.value, it.range.first, it.range.last + 1) }
+        }
+        return (numeric + words).sortedBy { it.start }
     }
+    private fun findFirstNumber(text: String): NumberMatch? = findNumberMatches(text).firstOrNull()
+    private fun findQuantityForUnit(text: String, unitStart: Int): NumberMatch? =
+        findNumberMatches(text).lastOrNull { it.end <= unitStart }
+    private fun findUnit(text: String): UnitMatch? = units.asSequence().flatMap { unit ->
+        unit.words.asSequence().mapNotNull { word ->
+            wholeWord(word).find(text)?.let { UnitMatch(unit.unit, it.value, it.range.first, it.range.last + 1) }
+        }
+    }.minWithOrNull(compareBy<UnitMatch> { it.start }.thenByDescending { it.token.length })
 
     private fun wholeWord(value: String) = Regex("(?<![\\p{L}])" + Regex.escape(value) + "(?![\\p{L}])", RegexOption.IGNORE_CASE)
 

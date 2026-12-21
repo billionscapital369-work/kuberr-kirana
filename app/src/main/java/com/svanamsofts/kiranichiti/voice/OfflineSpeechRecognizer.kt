@@ -44,13 +44,17 @@ interface OfflineSpeechRecognizer : AutoCloseable {
     val descriptor: OfflineSpeechModel
     interface Listener {
         fun onPartialTranscript(text: String)
+        fun onPartialTranscript(text: String, captureId: Long) = onPartialTranscript(text)
         fun onFinalTranscript(text: String)
+        fun onFinalTranscript(text: String, captureId: Long) = onFinalTranscript(text)
+        fun onCaptureFinalTranscript(text: String, captureId: Long, deliver: Boolean) { if (deliver) onFinalTranscript(text, captureId) }
         fun onRecognitionError(message: String)
+        fun onRecognitionError(message: String, captureId: Long) = onRecognitionError(message)
     }
 
     suspend fun isModelAvailable(): Boolean
     suspend fun prepare()
-    fun startListening()
+    fun startListening(onCaptureStarted: (Long) -> Unit = {}): Long
     fun stopListening()
     fun cancelListening()
 }
