@@ -101,6 +101,7 @@ class OfflineKannadaSpeechRecognizer internal constructor(
     private val modelPack: KannadaModelPackSpec,
     private val listener: OfflineSpeechRecognizer.Listener,
     private val engineLoader: KannadaAsrEngineLoader = KannadaAsrEngineLoader(),
+    private val installBundledModel: (() -> KannadaModelPackSpec)? = null,
 ) : OfflineSpeechRecognizer {
     override val descriptor: OfflineSpeechModel = requireNotNull(OfflineSpeechModels.find(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID))
 
@@ -109,11 +110,10 @@ class OfflineKannadaSpeechRecognizer internal constructor(
     @Volatile private var engine: KannadaAsrEngine? = null
     @Volatile private var active: Capture? = null
     @Volatile private var closed = false
-    private var captureSequence = 0L
 
     override suspend fun isModelAvailable(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            KannadaModelPackValidator.validate(modelPack)
+            if (installBundledModel == null) KannadaModelPackValidator.validate(modelPack)
             engineLoader.validateRuntime()
         }.isSuccess
     }
@@ -121,7 +121,17 @@ class OfflineKannadaSpeechRecognizer internal constructor(
     override suspend fun prepare() = withContext(Dispatchers.IO) {
         check(!closed) { "Kannada recognition is closed. Reopen the billing screen and retry." }
         if (engine == null) {
-            val loaded = engineLoader.load(modelPack)
+            val loaded = try {
+                engineLoader.load(modelPack)
+            } catch (error: KannadaModelPackException) {
+                val canRestoreFromBundledAsset = installBundledModel != null && error.reason in setOf(
+                    KannadaModelPackFailure.MISSING_FILES,
+                    KannadaModelPackFailure.INCOMPLETE_FILE,
+                    KannadaModelPackFailure.CHECKSUM_MISMATCH,
+                )
+                if (!canRestoreFromBundledAsset) throw error
+                engineLoader.load(requireNotNull(installBundledModel).invoke())
+            }
             synchronized(lock) {
                 if (closed) loaded.close() else if (engine == null) engine = loaded else loaded.close()
             }
@@ -153,7 +163,7 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         val capture = synchronized(lock) {
             check(!closed) { recorder.release(); "Kannada recognition is closed." }
             check(active == null) { recorder.release(); "Recording is already active." }
-            Capture(++captureSequence, recorder).also { active = it; lifecycle.begin(it.id) }
+            Capture(RecognitionCaptureIds.next(), recorder).also { active = it; lifecycle.begin(it.id) }
         }
         try {
             recorder.startRecording()
@@ -198,7 +208,9 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         }
 
         try {
-            if (failure == null && !capture.cancelled) {
+            if (sampleCount >= MAX_CAPTURE_SAMPLES && !capture.cancelled && !capture.stopRequested) {
+                finishWithError(capture, VoiceCaptureMessages.KANNADA_UTTERANCE_TOO_LONG)
+            } else if (failure == null && !capture.cancelled) {
                 val audio = FloatArray(sampleCount)
                 var offset = 0
                 samples.forEach { chunk -> chunk.copyInto(audio, offset).also { offset += chunk.size } }
@@ -288,6 +300,6 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         const val SAMPLE_RATE_HZ = 16_000
         const val BUFFER_SAMPLES = 4_096
         const val PCM_SCALE = 32_768f
-        const val MAX_CAPTURE_SAMPLES = SAMPLE_RATE_HZ * 45
+        const val MAX_CAPTURE_SAMPLES = SAMPLE_RATE_HZ * 10
     }
 }

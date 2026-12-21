@@ -22,7 +22,6 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
     @Volatile private var model: Model? = null
     @Volatile private var recognizer: Recognizer? = null
     @Volatile private var speechService: SpeechService? = null
-    @Volatile private var captureSequence = 0L
     @Volatile private var activeCaptureId: Long? = null
     @Volatile private var finalCallbackDelivered = false
     private val resultGate = RecognitionResultGate()
@@ -61,7 +60,7 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
         check(speechService == null) { "Recording is already active." }
         val captureId = synchronized(resourceLock) {
             check(activeCaptureId == null) { "Recording is already active." }
-            (++captureSequence).also { activeCaptureId = it; finalCallbackDelivered = false; resultGate.reset() }
+            RecognitionCaptureIds.next().also { activeCaptureId = it; finalCallbackDelivered = false; resultGate.reset() }
         }
         onCaptureStarted(captureId)
         try {
@@ -241,10 +240,18 @@ object OfflineSpeechRecognizerFactory {
                 OfflineHindiSpeechRecognizer(context, listener)
             }
             OfflineSpeechBackend.KANNADA_SHERPA -> {
-                val spec = requireNotNull(kannadaModelPack) {
-                    "A verified local Kannada model pack and SHA-256 manifest are required."
+                val appContext = context.applicationContext
+                val spec = kannadaModelPack ?: KannadaIndicConformerArtifact.modelPack(
+                    File(appContext.filesDir, "offline-speech/indicconformer-kn"),
+                )
+                OfflineKannadaSpeechRecognizer(spec, listener) {
+                    KannadaModelPackInstaller.installFromStreams(
+                        spec,
+                        appContext.filesDir,
+                        { appContext.assets.open(KannadaIndicConformerArtifact.MODEL_ASSET) },
+                        { appContext.assets.open(KannadaIndicConformerArtifact.TOKENS_ASSET) },
+                    )
                 }
-                OfflineKannadaSpeechRecognizer(spec, listener)
             }
         }
     }

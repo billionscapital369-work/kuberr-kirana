@@ -25,6 +25,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Verify Gradle Wrapper JAR
         run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
+      - name: Fetch and verify pinned Kannada CTC model
+        run: bash scripts/prepare-kannada-model.sh
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
       - name: Build debug APK

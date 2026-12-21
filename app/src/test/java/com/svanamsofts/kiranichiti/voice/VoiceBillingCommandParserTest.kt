@@ -8,17 +8,23 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class VoiceBillingCommandParserTest {
-    @Test fun onlyHindiModelIsMarkedAvailableAndUrduIsNotListed() {
+    @Test fun HindiRemainsDefaultAndKannadaIsExplicitOptIn() {
         assertEquals(
-            listOf(OfflineSpeechModels.HINDI_VOSK_ID),
-            OfflineSpeechModels.all.filter { it.availableOffline }.map { it.id },
+            OfflineSpeechBackend.HINDI_VOSK,
+            OfflineSpeechModelSelector.select(OfflineSpeechModels.HINDI_VOSK_ID),
         )
+        assertEquals(OfflineSpeechBackend.KANNADA_SHERPA,
+            OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, enableKannada = true))
+        assertThrows(IllegalStateException::class.java) {
+            OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID)
+        }
         assertTrue(OfflineSpeechModels.all.none { "urdu" in it.displayName.lowercase() })
         assertTrue(OfflineSpeechModels.all.none { SpeechLanguage.MIXED_HI_KN_EN in it.languages })
-        assertFalse(OfflineSpeechModels.find("indicconformer-kn")!!.availableOffline)
+        assertTrue(OfflineSpeechModels.find("indicconformer-kn")!!.availableOffline)
         assertEquals(44_458_845L, OfflineSpeechModels.find(OfflineSpeechModels.HINDI_VOSK_ID)!!.archiveBytes)
     }
 
@@ -33,18 +39,18 @@ class VoiceBillingCommandParserTest {
             setOf(SpeechLanguage.HINDI, SpeechLanguage.ENGLISH, SpeechLanguage.MIXED_HI_EN),
             hinglish.languages,
         )
-        assertFalse(kannada.availableOffline)
+        assertTrue(kannada.availableOffline)
         assertFalse(english.availableOffline)
         assertFalse(hinglish.availableOffline)
         assertTrue(hinglish.languages.none { it == SpeechLanguage.MIXED_HI_KN_EN })
     }
 
-    @Test fun hindiRecognizerRemainsOnlyAvailableUntilKannadaRuntimeEvidencePasses() {
-        assertEquals(
-            listOf(OfflineSpeechModels.HINDI_VOSK_ID),
-            OfflineSpeechModels.all.filter { it.availableOffline }.map { it.id },
-        )
-        assertTrue(OfflineSpeechModels.find("indicconformer-kn")!!.unavailableReason!!.contains("verified SHA-256 manifest"))
+    @Test fun kannadaArtifactManifestPinsExactVerifiedFiles() {
+        val pack = KannadaIndicConformerArtifact.modelPack(java.io.File("fixture"))
+        assertEquals(140_337_395L, pack.modelBytes)
+        assertEquals("16d950f36cfdb01eecc827dfa7b153562fff7e0aa4a81f6fe3011fa061a352d2", pack.modelSha256)
+        assertEquals(67_605L, pack.tokensBytes)
+        assertEquals("ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2", pack.tokensSha256)
     }
 
     @Test fun romanKannadaReviewedTextParsesWithoutClaimingKannadaAsr() {

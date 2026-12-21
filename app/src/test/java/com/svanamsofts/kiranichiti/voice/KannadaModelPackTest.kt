@@ -1,6 +1,7 @@
 package com.svanamsofts.kiranichiti.voice
 
 import java.io.File
+import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
@@ -8,6 +9,11 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class KannadaModelPackTest {
+    @Test fun packagedKannadaAssetsMatchPinnedManifest() {
+        val assetDirectory = File("src/main/assets/kannada-indicconformer")
+        KannadaModelPackValidator.validate(KannadaIndicConformerArtifact.modelPack(assetDirectory))
+    }
+
     @Test fun validatesLocallySuppliedModelAndTokens() {
         val root = Files.createTempDirectory("kn-model").toFile()
         val model = File(root, "model.int8.onnx").apply { writeBytes(byteArrayOf(1, 2, 3)) }
@@ -43,6 +49,26 @@ class KannadaModelPackTest {
 
         model.writeBytes(byteArrayOf(9, 9, 9))
         assertThrows(KannadaModelPackException::class.java) { KannadaModelPackInstaller.install(valid, appFiles) }
+        KannadaModelPackValidator.validate(installed)
+    }
+
+    @Test fun streamedPackIsValidatedBeforeTransactionalInstall() {
+        val root = Files.createTempDirectory("kn-stream-install").toFile()
+        val appFiles = File(root, "app-files").apply { mkdirs() }
+        val modelBytes = byteArrayOf(11, 12, 13)
+        val tokenBytes = "<blk>\nಅಕ್ಕಿ\n".toByteArray()
+        val manifest = KannadaModelPackSpec(
+            directory = File(root, "unused"),
+            modelBytes = modelBytes.size.toLong(),
+            modelSha256 = hash(modelBytes),
+            tokensBytes = tokenBytes.size.toLong(),
+            tokensSha256 = hash(tokenBytes),
+        )
+        val installed = KannadaModelPackInstaller.installFromStreams(
+            manifest, appFiles,
+            { ByteArrayInputStream(modelBytes) },
+            { ByteArrayInputStream(tokenBytes) },
+        )
         KannadaModelPackValidator.validate(installed)
     }
 
@@ -98,4 +124,5 @@ class KannadaModelPackTest {
 
     private fun spec(root: File, model: File, tokens: File) = KannadaModelPackSpec(root, model.length(), hash(model), tokens.length(), hash(tokens))
     private fun hash(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+    private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }

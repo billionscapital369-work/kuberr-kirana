@@ -19,6 +19,8 @@ object VoiceCaptureMessages {
         "Kannada voice recording could not start or was interrupted. Retry or enter the item manually."
     const val KANNADA_RECOGNITION_FAILED =
         "On-device Kannada speech recognition failed. Retry or enter the item manually."
+    const val KANNADA_UTTERANCE_TOO_LONG =
+        "This Kannada utterance exceeded the safe 10-second limit. Speak one shorter bill item and retry."
 
     fun recordingFailure(error: Throwable): String = when (error) {
         is SecurityException -> MICROPHONE_PERMISSION_DENIED

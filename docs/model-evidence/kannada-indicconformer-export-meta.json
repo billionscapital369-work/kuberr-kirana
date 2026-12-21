@@ -1,0 +1,23 @@
+{
+  "lang": "kn",
+  "source": "/Users/skniyajali/.cache/huggingface/hub/models--ai4bharat--indicconformer_stt_kn_hybrid_ctc_rnnt_large/snapshots/c42a17ebe0c461cb230664c2e46c42f381973a5b/indicconformer_stt_kn_hybrid_rnnt_large.nemo",
+  "source_sha256": "c3c461b6382097c72164b64e9af4b126f7932d9ff35b0cf9523fc4eb2873c852",
+  "source_bytes": 523192320,
+  "fp32_bytes": 492987821,
+  "fp32_sha256": "ea244cd2e55593e91807e6ff5f496a598bd6cf24b89e852577494844cede4d68",
+  "int8_bytes": 140337395,
+  "int8_sha256": "16d950f36cfdb01eecc827dfa7b153562fff7e0aa4a81f6fe3011fa061a352d2",
+  "tokens_sha256": "ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2",
+  "vocab": 5633,
+  "sherpa_metadata": {
+    "vocab_size": "5633",
+    "subsampling_factor": "4",
+    "normalize_type": "per_feature",
+    "feature_dim": "80"
+  },
+  "fp32_conv_nodes": {
+    "fp32": 54,
+    "int8": 0
+  },
+  "t1_budget_mb": 1300
+}

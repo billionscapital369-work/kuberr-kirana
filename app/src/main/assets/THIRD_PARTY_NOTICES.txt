@@ -10,6 +10,15 @@ Source: https://github.com/k2-fsa/sherpa-onnx
 Bundled AAR SHA-256: 1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc
 The runtime is used for local inference only. No audio or model request is sent over a network.
 
+AI4Bharat IndicConformer Kannada CTC model, INT8 ONNX export
+Copyright (c) 2024 AI4Bhārat. The source model and this derived export are licensed under the MIT License.
+Source model: https://huggingface.co/ai4bharat/indicconformer_stt_kn_hybrid_ctc_rnnt_large
+Export: https://huggingface.co/mobilebytesensei/betterflow-indicconformer-ctc/tree/6afe42b0c7f9697031e933bec1e63f29e58e167b/kn
+Source checkpoint revision: c42a17ebe0c461cb230664c2e46c42f381973a5b
+Model: 140337395 bytes; SHA-256 16d950f36cfdb01eecc827dfa7b153562fff7e0aa4a81f6fe3011fa061a352d2
+Tokens: 67605 bytes; SHA-256 ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2
+The complete MIT License text is in LICENSE-INDICCONFORMER-MIT.txt.
+
 vosk-model-small-hi-0.22
 Copyright Alpha Cephei Inc. Licensed under the Apache License, Version 2.0.
 Source and model information: https://alphacephei.com/vosk/models

@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecognitionCaptureLifecycleTest {
+    @Test fun captureIdsDoNotCollideAcrossRecognizerSessions() {
+        val firstRecognizer = RecognitionCaptureIds.next()
+        val replacementRecognizer = RecognitionCaptureIds.next()
+        assertTrue(replacementRecognizer > firstRecognizer)
+    }
+
     @Test fun rejectsStaleCaptureAndDeliversCurrentFinalOnce() {
         val lifecycle = RecognitionCaptureLifecycle()
         lifecycle.begin(10)

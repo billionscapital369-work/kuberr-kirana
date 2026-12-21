@@ -5,6 +5,7 @@ import java.io.FileInputStream
 import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.io.InputStream
 
 /** Exact approved artifacts required by the optional Kannada CTC recognizer. */
 data class KannadaModelPackSpec(
@@ -76,9 +77,23 @@ object KannadaModelPackValidator {
 object KannadaModelPackInstaller {
     private val lock = Any()
 
-    fun install(source: KannadaModelPackSpec, appFilesDirectory: File): KannadaModelPackSpec = synchronized(lock) {
+    fun install(source: KannadaModelPackSpec, appFilesDirectory: File): KannadaModelPackSpec {
         // Validate before copying so an untrusted/incomplete source never replaces a good pack.
         KannadaModelPackValidator.validate(source)
+        return installFromStreams(
+            source,
+            appFilesDirectory,
+            { FileInputStream(File(source.directory, "model.int8.onnx")) },
+            { FileInputStream(File(source.directory, "tokens.txt")) },
+        )
+    }
+
+    fun installFromStreams(
+        expected: KannadaModelPackSpec,
+        appFilesDirectory: File,
+        openModel: () -> InputStream,
+        openTokens: () -> InputStream,
+    ): KannadaModelPackSpec = synchronized(lock) {
         val appRoot = appFilesDirectory.canonicalFile
         require(appFilesDirectory.isDirectory) { "App-private files directory is unavailable." }
         val parent = File(appRoot, "offline-speech").canonicalFile
@@ -93,10 +108,10 @@ object KannadaModelPackInstaller {
         stage.deleteRecursively()
         backup.deleteRecursively()
         check(stage.mkdirs()) { "Could not prepare Kannada model installation." }
-        val installedSpec = source.copy(directory = stage)
+        val installedSpec = expected.copy(directory = stage)
         try {
-            File(source.directory, "model.int8.onnx").copyTo(File(stage, "model.int8.onnx"), overwrite = true)
-            File(source.directory, "tokens.txt").copyTo(File(stage, "tokens.txt"), overwrite = true)
+            openModel().use { input -> File(stage, "model.int8.onnx").outputStream().use { output -> input.copyTo(output) } }
+            openTokens().use { input -> File(stage, "tokens.txt").outputStream().use { output -> input.copyTo(output) } }
             KannadaModelPackValidator.validate(installedSpec)
 
             var movedOld = false
@@ -111,7 +126,7 @@ object KannadaModelPackInstaller {
                 throw error
             }
             backup.deleteRecursively()
-            source.copy(directory = destination)
+            expected.copy(directory = destination)
         } catch (error: Exception) {
             stage.deleteRecursively()
             if (!destination.exists() && backup.exists()) runCatching { move(backup, destination) }
