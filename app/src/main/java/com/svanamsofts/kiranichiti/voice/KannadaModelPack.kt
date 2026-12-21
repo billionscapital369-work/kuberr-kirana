@@ -3,6 +3,8 @@ package com.svanamsofts.kiranichiti.voice
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Exact approved artifacts required by the optional Kannada CTC recognizer. */
 data class KannadaModelPackSpec(
@@ -67,5 +69,61 @@ object KannadaModelPackValidator {
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** Installs a pre-verified local pack transactionally under app-private storage. */
+object KannadaModelPackInstaller {
+    private val lock = Any()
+
+    fun install(source: KannadaModelPackSpec, appFilesDirectory: File): KannadaModelPackSpec = synchronized(lock) {
+        // Validate before copying so an untrusted/incomplete source never replaces a good pack.
+        KannadaModelPackValidator.validate(source)
+        val appRoot = appFilesDirectory.canonicalFile
+        require(appFilesDirectory.isDirectory) { "App-private files directory is unavailable." }
+        val parent = File(appRoot, "offline-speech").canonicalFile
+        require(parent.parentFile == appRoot) { "Kannada model destination must be app-private." }
+        check(parent.isDirectory || parent.mkdirs()) { "Could not prepare Kannada model storage." }
+
+        val destination = File(parent, "indicconformer-kn").canonicalFile
+        val stage = File(parent, "indicconformer-kn.installing").canonicalFile
+        val backup = File(parent, "indicconformer-kn.previous").canonicalFile
+        require(destination.parentFile == parent && stage.parentFile == parent && backup.parentFile == parent)
+        if (!destination.exists() && backup.isDirectory) move(backup, destination)
+        stage.deleteRecursively()
+        backup.deleteRecursively()
+        check(stage.mkdirs()) { "Could not prepare Kannada model installation." }
+        val installedSpec = source.copy(directory = stage)
+        try {
+            File(source.directory, "model.int8.onnx").copyTo(File(stage, "model.int8.onnx"), overwrite = true)
+            File(source.directory, "tokens.txt").copyTo(File(stage, "tokens.txt"), overwrite = true)
+            KannadaModelPackValidator.validate(installedSpec)
+
+            var movedOld = false
+            if (destination.exists()) {
+                move(destination, backup)
+                movedOld = true
+            }
+            try {
+                move(stage, destination)
+            } catch (error: Exception) {
+                if (movedOld && !destination.exists()) move(backup, destination)
+                throw error
+            }
+            backup.deleteRecursively()
+            source.copy(directory = destination)
+        } catch (error: Exception) {
+            stage.deleteRecursively()
+            if (!destination.exists() && backup.exists()) runCatching { move(backup, destination) }
+            throw error
+        }
+    }
+
+    private fun move(from: File, to: File) {
+        try {
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(from.toPath(), to.toPath())
+        }
     }
 }

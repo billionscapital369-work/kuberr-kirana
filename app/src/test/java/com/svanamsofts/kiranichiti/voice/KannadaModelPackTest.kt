@@ -17,6 +17,35 @@ class KannadaModelPackTest {
         assertEquals(tokens.canonicalFile, verified.tokens)
     }
 
+    @Test fun installsVerifiedPackIntoAppPrivateStorageAndCanRepeat() {
+        val root = Files.createTempDirectory("kn-install").toFile()
+        val appFiles = File(root, "app-files").apply { mkdirs() }
+        val source = File(root, "source").apply { mkdirs() }
+        val model = File(source, "model.int8.onnx").apply { writeBytes(byteArrayOf(8, 7, 6, 5)) }
+        val tokens = File(source, "tokens.txt").apply { writeText("<blk>\nಅಕ್ಕಿ\n") }
+        val spec = spec(source, model, tokens)
+
+        val first = KannadaModelPackInstaller.install(spec, appFiles)
+        val second = KannadaModelPackInstaller.install(spec, appFiles)
+        assertEquals(File(appFiles, "offline-speech/indicconformer-kn").canonicalFile, first.directory.canonicalFile)
+        assertEquals(first.directory.canonicalFile, second.directory.canonicalFile)
+        KannadaModelPackValidator.validate(second)
+    }
+
+    @Test fun failedReplacementLeavesPreviouslyInstalledPackUsable() {
+        val root = Files.createTempDirectory("kn-recovery").toFile()
+        val appFiles = File(root, "app-files").apply { mkdirs() }
+        val source = File(root, "source").apply { mkdirs() }
+        val model = File(source, "model.int8.onnx").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val tokens = File(source, "tokens.txt").apply { writeText("token\n") }
+        val valid = spec(source, model, tokens)
+        val installed = KannadaModelPackInstaller.install(valid, appFiles)
+
+        model.writeBytes(byteArrayOf(9, 9, 9))
+        assertThrows(KannadaModelPackException::class.java) { KannadaModelPackInstaller.install(valid, appFiles) }
+        KannadaModelPackValidator.validate(installed)
+    }
+
     @Test fun reportsMissingFiles() {
         val root = Files.createTempDirectory("kn-missing").toFile()
         val error = assertThrows(KannadaModelPackException::class.java) {
