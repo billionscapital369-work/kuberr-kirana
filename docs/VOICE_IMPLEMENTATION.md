@@ -23,11 +23,13 @@ Billing quantities are currently whole `Long` values. Decimal numerals and Hindi
 
 ## Data and lifecycle behavior
 
-Microphone permission is requested only after tapping the voice control. Audio is passed directly to the on-device recognizer and is not saved by this implementation. The seller can stop, edit, clear, retry, or manually enter an item. Recognition errors and permission denial keep manual entry available. Recording is cancelled when the activity goes to the background and microphone/model resources are released when the billing screen is disposed.
+Microphone permission is requested only after tapping the voice control. Audio is passed directly to the on-device recognizer and is not saved by this implementation. The seller can stop, edit, clear, retry, or manually enter an item. Recognition errors and permission denial keep manual entry available. Recording is cancelled when the activity goes to the background and microphone/model resources are released when the billing screen is disposed. Kannada shows an explicit processing state after Stop; another capture waits for the previous Kannada worker to finish inference and release its `AudioRecord` before reusing the recognizer. Cancellation invalidates the capture ID, so a decode already in progress cannot add a stale row.
+
+Kannada remains one bounded utterance per capture, with a 10-second hard limit. Stop ends capture and runs batch CTC inference; it does not create an automatically segmented continuous session. The current model/runtime path has no validated VAD segmentation or bounded inference queue. Automatically restarting capture before batch inference completes could overlap decode and recording or accumulate work, so the app waits for the prior worker instead. Over-limit speech receives an explicit retry message and is not parsed from a truncated prefix.
 
 ## Verification still needed
 
-Deterministic transcript tests cover parser behavior and use of existing billing rules; they do not prove acoustic accuracy. Build/unit test execution, first-run model extraction, cold-start latency, memory and battery behavior, microphone permission flows, background interruption, noisy shop speech, Marwari influence, Vijayapura Kannada, English, and code-switching require CI and physical-device evidence. Do not represent any of those as verified until collected.
+Deterministic transcript tests cover parser behavior and use of existing billing rules; they do not prove acoustic accuracy. Build/unit test execution, first-run model extraction, cold-start latency, memory and battery behavior, microphone permission flows, background interruption, noisy shop speech, Marwari influence, and Vijayapura Kannada require CI and physical-device evidence. No physical Android device or `adb` is available in this environment. Kannada acoustic accuracy, installed model load, runtime resource use and real-device capture/retry therefore remain unverified. Do not represent any of those as verified until collected. English and code-switching remain out of scope for this phase.
 
 ## Candidate model research (not shipped)
 

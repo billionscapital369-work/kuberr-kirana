@@ -12,6 +12,7 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineStream
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal interface KannadaAsrEngine : AutoCloseable {
@@ -147,6 +148,10 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         }
     }
 
+    override suspend fun awaitIdle() {
+        while (synchronized(lock) { active != null }) delay(IDLE_POLL_MS)
+    }
+
     override fun startListening(onCaptureStarted: (Long) -> Unit): Long {
         check(!closed) { "Kannada recognition is closed." }
         checkNotNull(engine) { "The verified Kannada model is not ready. Retry or use manual item entry." }
@@ -184,11 +189,13 @@ class OfflineKannadaSpeechRecognizer internal constructor(
             return capture.id
         } catch (error: Exception) {
             capture.cancelled = true
+            lifecycle.cancel(capture.id)
             finishCapture(capture)
             if (error is SecurityException) throw IllegalStateException(VoiceCaptureMessages.MICROPHONE_PERMISSION_DENIED, error)
             throw IllegalStateException(VoiceCaptureMessages.KANNADA_RECORDING_FAILED, error)
         } catch (error: LinkageError) {
             capture.cancelled = true
+            lifecycle.cancel(capture.id)
             finishCapture(capture)
             throw IllegalStateException(VoiceCaptureMessages.KANNADA_RECORDING_FAILED, error)
         }
@@ -241,9 +248,7 @@ class OfflineKannadaSpeechRecognizer internal constructor(
 
     private fun finishWithFinal(capture: Capture, text: String) {
         val shouldDeliver = lifecycle.finish(capture.id, text)
-        val isCurrent = synchronized(lock) {
-            if (active !== capture || capture.cancelled) false else { active = null; true }
-        }
+        val isCurrent = synchronized(lock) { active === capture && !capture.cancelled }
         if (shouldDeliver && isCurrent) {
             listener.onCaptureFinalTranscript(text, capture.id, deliver = true)
         }
@@ -251,9 +256,7 @@ class OfflineKannadaSpeechRecognizer internal constructor(
 
     private fun finishWithError(capture: Capture, message: String, cause: Throwable? = null) {
         val shouldDeliver = lifecycle.fail(capture.id)
-        val isCurrent = synchronized(lock) {
-            if (active !== capture || capture.cancelled) false else { active = null; true }
-        }
+        val isCurrent = synchronized(lock) { active === capture && !capture.cancelled }
         if (shouldDeliver && isCurrent) listener.onRecognitionError(message, capture.id)
     }
 
@@ -308,6 +311,7 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         const val SAMPLE_RATE_HZ = KannadaCapturePolicy.SAMPLE_RATE_HZ
         const val BUFFER_SAMPLES = 4_096
         const val PCM_SCALE = 32_768f
+        const val IDLE_POLL_MS = 20L
         const val MAX_CAPTURE_SAMPLES = KannadaCapturePolicy.MAX_SAMPLES
     }
 }

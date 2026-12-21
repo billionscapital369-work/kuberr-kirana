@@ -72,6 +72,20 @@ class VoiceBillingCommandParserTest {
         assertNull(bill.payablePaise)
     }
 
+    @Test fun separateKannadaUtterancesCreateIndependentUnpricedRows() {
+        val first = VoiceBillingCommandParser.parse("ಒಂದು ಕಿಲೋ ಅಕ್ಕಿ") as VoiceBillingCommand.AddItem
+        val second = VoiceBillingCommandParser.parse("ಎರಡು ಪ್ಯಾಕೆಟ್ ಚಹಾ") as VoiceBillingCommand.AddItem
+        val bill = applyConfirmedVoiceCommand(applyConfirmedVoiceCommand(Bill(), first), second)
+
+        assertEquals(2, bill.lines.size)
+        assertEquals("ಅಕ್ಕಿ", bill.lines[0].name)
+        assertEquals(1L, bill.lines[0].quantity)
+        assertEquals("ಚಹಾ", bill.lines[1].name)
+        assertEquals(2L, bill.lines[1].quantity)
+        assertTrue(bill.lines.all { it.priceStatus == PriceStatus.PRICE_REQUIRED })
+        assertNull(bill.payablePaise)
+    }
+
     @Test fun numericProductNameSurvivesKannadaQuantityAndUnitParsing() {
         val command = VoiceBillingCommandParser.parse("ಒಂದು ಪ್ಯಾಕೆಟ್ 3 Roses ಕೊಡಿ") as VoiceBillingCommand.AddItem
 

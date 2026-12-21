@@ -74,6 +74,8 @@ interface OfflineSpeechRecognizer : AutoCloseable {
 
     suspend fun isModelAvailable(): Boolean
     suspend fun prepare()
+    /** Wait until a cancelled or stopped capture has released microphone and inference resources. */
+    suspend fun awaitIdle() = Unit
     fun startListening(onCaptureStarted: (Long) -> Unit = {}): Long
     fun stopListening()
     fun cancelListening()

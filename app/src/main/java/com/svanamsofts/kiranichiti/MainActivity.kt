@@ -99,6 +99,7 @@ private fun BillingScreen(repository: BillingRepository) {
     var voicePreview by remember { mutableStateOf<com.svanamsofts.kiranichiti.voice.VoiceCommandPreview?>(null) }
     var voiceListening by remember { mutableStateOf(false) }
     var voicePreparing by remember { mutableStateOf(false) }
+    var voiceProcessing by remember { mutableStateOf(false) }
     var voiceMessage by remember { mutableStateOf<String?>(null) }
     var selectedVoiceModelId by remember { mutableStateOf(OfflineSpeechModels.HINDI_VOSK_ID) }
     var pendingVoiceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -126,6 +127,7 @@ private fun BillingScreen(repository: BillingRepository) {
                         if (deliver && text.isNotBlank()) finalHandler.value(text, captureId)
                         captureGuard.invalidate()
                         voiceListening = false
+                        voiceProcessing = false
                     }
                 }
             }
@@ -135,6 +137,7 @@ private fun BillingScreen(repository: BillingRepository) {
                     if (captureGuard.accepts(captureId)) {
                         captureGuard.invalidate()
                         voiceListening = false
+                        voiceProcessing = false
                         correctingLineId = null
                         voiceMessage = message
                     }
@@ -190,11 +193,12 @@ private fun BillingScreen(repository: BillingRepository) {
     val lifecycle = (context as? ComponentActivity)?.lifecycle
     DisposableEffect(lifecycle, voiceSession) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && (voiceListening || voicePreparing || correctingLineId != null)) {
+            if (event == Lifecycle.Event.ON_STOP && (voiceListening || voicePreparing || voiceProcessing || correctingLineId != null)) {
                 captureGuard.invalidate()
                 correctingLineId = null
                 voiceSession.cancelListening()
                 voiceListening = false
+                voiceProcessing = false
                 voiceMessage = "Recording stopped when KUBERR KIRANA went to the background. Retry if needed."
             }
         }
@@ -205,7 +209,7 @@ private fun BillingScreen(repository: BillingRepository) {
         }
     }
     val microphonePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceMessage = it },
+        if (granted) startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
             { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
         else { correctingLineId = null; captureGuard.invalidate(); voiceMessage = microphonePermissionDeniedMessage() }
     }
@@ -387,12 +391,12 @@ private fun BillingScreen(repository: BillingRepository) {
                                 Text("Offline speech · one bill item per utterance. Kannada is experimental and selected only when you choose it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     OutlinedButton(
-                                        enabled = !voiceListening && !voicePreparing && correctingLineId == null,
+                                        enabled = !voiceListening && !voicePreparing && !voiceProcessing && correctingLineId == null,
                                         onClick = { selectedVoiceModelId = OfflineSpeechModels.HINDI_VOSK_ID },
                                         modifier = Modifier.weight(1f),
                                     ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.HINDI_VOSK_ID) "✓ Hindi" else "Hindi", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                                     OutlinedButton(
-                                        enabled = !voiceListening && !voicePreparing && correctingLineId == null,
+                                        enabled = !voiceListening && !voicePreparing && !voiceProcessing && correctingLineId == null,
                                         onClick = { selectedVoiceModelId = OfflineSpeechModels.KANNADA_INDICCONFORMER_ID },
                                         modifier = Modifier.weight(1f),
                                     ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) "✓ Kannada · test" else "Kannada · test", maxLines = 1, softWrap = false, fontSize = 11.sp) }
@@ -401,14 +405,15 @@ private fun BillingScreen(repository: BillingRepository) {
                                     Button(
                                         onClick = {
                                             if (voiceListening) {
-                                                runCatching { voiceSession.stopListening() }
-                                                    .onFailure { voiceMessage = VoiceCaptureMessages.RECORDING_FAILED }
+                                                val stopped = runCatching { voiceSession.stopListening() }
                                                 voiceListening = false
+                                                voiceProcessing = stopped.isSuccess
+                                                voiceMessage = if (stopped.isSuccess) null else VoiceCaptureMessages.RECORDING_FAILED
                                                 correctingLineId = null
                                             } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                                 voiceMessage = null
                                                 voiceTranscript = ""
-                                                startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceMessage = it },
+                                                startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
                                                     { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
                                             } else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         },
@@ -421,11 +426,12 @@ private fun BillingScreen(repository: BillingRepository) {
                                             captureGuard.invalidate()
                                             correctingLineId = null
                                             voiceListening = false
+                                            voiceProcessing = false
                                             voiceTranscript = ""
                                             voicePreview = null
                                             voiceMessage = null
                                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                                                startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceMessage = it },
+                                                startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
                                                     { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
                                             else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         },
@@ -439,6 +445,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         Text("Recording on device · tap Stop recording when done", style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
+                                if (voiceProcessing) Text("Processing this utterance on device…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                                 OutlinedTextField(
                                     value = voiceTranscript,
                                     onValueChange = {
@@ -448,6 +455,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         captureGuard.invalidate()
                                         if (voiceListening) voiceSession.cancelListening()
                                         voiceListening = false
+                                        voiceProcessing = false
                                     },
                                     label = { Text("Latest transcript (editable)") },
                                     modifier = Modifier.fillMaxWidth(),
@@ -554,12 +562,13 @@ private fun BillingScreen(repository: BillingRepository) {
                                     captureGuard.invalidate()
                                     if (voiceListening) voiceSession.cancelListening()
                                     voiceListening = false
+                                    voiceProcessing = false
                                     voiceTranscript = ""
                                     voicePreview = null
                                     correctingLineId = line.lineId
                                     voiceMessage = "Correction pending for ${line.name}. Speak the replacement; the current row stays until it parses."
                                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                                        startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceMessage = it },
+                                        startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
                                             { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
                                     else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }) { Text("✕", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.error) }
@@ -608,6 +617,7 @@ private fun BillingScreen(repository: BillingRepository) {
                         correctingLineId = null
                         voiceSession.cancelListening()
                         voiceListening = false
+                        voiceProcessing = false
                         runCatching { bill.remove(lastVoiceLine.lineId) }.onSuccess { updated ->
                             bill = updated
                             pendingVoiceIds = pendingVoiceIds - lastVoiceLine.lineId
@@ -722,6 +732,7 @@ private fun BillingScreen(repository: BillingRepository) {
             captureGuard.invalidate()
             if (voiceListening) voiceSession.cancelListening()
             voiceListening = false
+            voiceProcessing = false
             runCatching { bill.replace(changed) }.onSuccess { updated ->
                 bill = updated
                 editLine = null
@@ -873,6 +884,7 @@ private fun startOfflineVoiceRecording(
     scope: kotlinx.coroutines.CoroutineScope,
     setPreparing: (Boolean) -> Unit,
     setListening: (Boolean) -> Unit,
+    setProcessing: (Boolean) -> Unit,
     setMessage: (String?) -> Unit,
     isScreenActive: () -> Boolean,
     setCaptureId: (Long?) -> Unit = {},
@@ -881,15 +893,18 @@ private fun startOfflineVoiceRecording(
     scope.launch {
         setPreparing(true)
         val started = runCatching {
+            recognizer.awaitIdle()
             recognizer.prepare()
             check(isScreenActive()) { "Recording did not start because the app moved to the background. Retry when KUBERR KIRANA is open." }
             recognizer.startListening { captureId -> setCaptureId(captureId) }
         }
         setPreparing(false)
         started.onSuccess {
+            setProcessing(false)
             setListening(true)
             setMessage("${recognizer.descriptor.displayName} is listening offline.")
         }.onFailure { error ->
+            setProcessing(false)
             setCaptureId(null)
             onFailure()
             setListening(false)
