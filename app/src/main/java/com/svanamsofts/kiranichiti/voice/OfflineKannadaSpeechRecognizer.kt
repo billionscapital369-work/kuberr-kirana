@@ -22,6 +22,14 @@ internal fun interface KannadaAsrEngineFactory {
     fun create(files: VerifiedKannadaModelFiles): KannadaAsrEngine
 }
 
+internal object KannadaCapturePolicy {
+    const val SAMPLE_RATE_HZ = 16_000
+    const val MAX_SECONDS = 10
+    const val MAX_SAMPLES = SAMPLE_RATE_HZ * MAX_SECONDS
+
+    fun rejects(sampleCount: Int): Boolean = sampleCount >= MAX_SAMPLES
+}
+
 /** Runtime and model validation is injectable so failure paths can be unit-tested without JNI. */
 internal class KannadaAsrEngineLoader(
     private val abis: () -> Array<String> = { Build.SUPPORTED_ABIS },
@@ -143,14 +151,14 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         check(!closed) { "Kannada recognition is closed." }
         checkNotNull(engine) { "The verified Kannada model is not ready. Retry or use manual item entry." }
         val minimumBuffer = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE_HZ,
+            KannadaCapturePolicy.SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
         check(minimumBuffer > 0) { "The device does not support 16 kHz mono microphone capture." }
         val recorder = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SAMPLE_RATE_HZ,
+            KannadaCapturePolicy.SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
             maxOf(minimumBuffer, BUFFER_SAMPLES * 2),
@@ -208,7 +216,7 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         }
 
         try {
-            if (sampleCount >= MAX_CAPTURE_SAMPLES && !capture.cancelled && !capture.stopRequested) {
+            if (KannadaCapturePolicy.rejects(sampleCount) && !capture.cancelled) {
                 finishWithError(capture, VoiceCaptureMessages.KANNADA_UTTERANCE_TOO_LONG)
             } else if (failure == null && !capture.cancelled) {
                 val audio = FloatArray(sampleCount)
@@ -297,9 +305,9 @@ class OfflineKannadaSpeechRecognizer internal constructor(
     }
 
     private companion object {
-        const val SAMPLE_RATE_HZ = 16_000
+        const val SAMPLE_RATE_HZ = KannadaCapturePolicy.SAMPLE_RATE_HZ
         const val BUFFER_SAMPLES = 4_096
         const val PCM_SCALE = 32_768f
-        const val MAX_CAPTURE_SAMPLES = SAMPLE_RATE_HZ * 10
+        const val MAX_CAPTURE_SAMPLES = KannadaCapturePolicy.MAX_SAMPLES
     }
 }

@@ -5,8 +5,11 @@ import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class KannadaModelPackTest {
     @Test fun packagedKannadaAssetsMatchPinnedManifest() {
@@ -50,6 +53,23 @@ class KannadaModelPackTest {
         model.writeBytes(byteArrayOf(9, 9, 9))
         assertThrows(KannadaModelPackException::class.java) { KannadaModelPackInstaller.install(valid, appFiles) }
         KannadaModelPackValidator.validate(installed)
+    }
+
+    @Test fun recoversPreviousPackAfterInterruptedDirectorySwap() {
+        val root = Files.createTempDirectory("kn-interrupted").toFile()
+        val appFiles = File(root, "app-files").apply { mkdirs() }
+        val parent = File(appFiles, "offline-speech").apply { mkdirs() }
+        val backup = File(parent, "indicconformer-kn.previous").apply { mkdirs() }
+        val source = File(root, "source").apply { mkdirs() }
+        File(backup, "model.int8.onnx").writeBytes(byteArrayOf(1, 2, 3))
+        File(backup, "tokens.txt").writeText("old\n")
+        val model = File(source, "model.int8.onnx").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val tokens = File(source, "tokens.txt").apply { writeText("new\n") }
+
+        val installed = KannadaModelPackInstaller.install(spec(source, model, tokens), appFiles)
+        KannadaModelPackValidator.validate(installed)
+        assertEquals(byteArrayOf(4, 5, 6).toList(), File(installed.directory, "model.int8.onnx").readBytes().toList())
+        assertFalse(backup.exists())
     }
 
     @Test fun streamedPackIsValidatedBeforeTransactionalInstall() {
@@ -116,10 +136,43 @@ class KannadaModelPackTest {
         assertEquals(KannadaModelPackFailure.INITIALIZATION_FAILED, assertThrows(KannadaModelPackException::class.java) { failsToInitialize.load(spec(root, model, tokens)) }.reason)
     }
 
+    @Test fun closingPreparedKannadaRecognizerReleasesEngine() = runBlocking {
+        val root = Files.createTempDirectory("kn-engine-close").toFile()
+        val model = File(root, "model.int8.onnx").apply { writeText("fixture") }
+        val tokens = File(root, "tokens.txt").apply { writeText("token\n") }
+        var released = false
+        val fakeEngine = object : KannadaAsrEngine {
+            override fun recognize(samples: FloatArray) = "ಅಕ್ಕಿ"
+            override fun close() { released = true }
+        }
+        val loader = KannadaAsrEngineLoader(
+            abis = { arrayOf("arm64-v8a") },
+            runtimeProbe = {},
+            engineFactory = KannadaAsrEngineFactory { fakeEngine },
+        )
+        val listener = object : OfflineSpeechRecognizer.Listener {
+            override fun onPartialTranscript(text: String) = Unit
+            override fun onFinalTranscript(text: String) = Unit
+            override fun onRecognitionError(message: String) = Unit
+        }
+        val recognizer = OfflineKannadaSpeechRecognizer(spec(root, model, tokens), listener, loader)
+
+        recognizer.prepare()
+        recognizer.close()
+        assertTrue(released)
+    }
+
     @Test fun keepsHindiDefaultAndRequiresExplicitKannadaSelection() {
         assertEquals(OfflineSpeechBackend.HINDI_VOSK, OfflineSpeechModelSelector.select(OfflineSpeechModels.HINDI_VOSK_ID))
         assertThrows(IllegalStateException::class.java) { OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) }
         assertEquals(OfflineSpeechBackend.KANNADA_SHERPA, OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, enableKannada = true))
+    }
+
+    @Test fun captureLimitRejectsRatherThanTranscribingTruncatedAudio() {
+        assertFalse(KannadaCapturePolicy.rejects(KannadaCapturePolicy.MAX_SAMPLES - 1))
+        assertTrue(KannadaCapturePolicy.rejects(KannadaCapturePolicy.MAX_SAMPLES))
+        assertTrue(KannadaCapturePolicy.rejects(KannadaCapturePolicy.MAX_SAMPLES + 1))
+        assertEquals(10, KannadaCapturePolicy.MAX_SECONDS)
     }
 
     private fun spec(root: File, model: File, tokens: File) = KannadaModelPackSpec(root, model.length(), hash(model), tokens.length(), hash(tokens))
