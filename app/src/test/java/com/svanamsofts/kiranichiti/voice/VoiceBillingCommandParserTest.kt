@@ -12,7 +12,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class VoiceBillingCommandParserTest {
-    @Test fun HindiRemainsDefaultAndKannadaIsExplicitOptIn() {
+    @Test fun HindiVoskRemainsAvailableAndKannadaRequiresExplicitAdapterEnablement() {
         assertEquals(
             OfflineSpeechBackend.HINDI_VOSK,
             OfflineSpeechModelSelector.select(OfflineSpeechModels.HINDI_VOSK_ID),
@@ -84,6 +84,17 @@ class VoiceBillingCommandParserTest {
         assertEquals(2L, bill.lines[1].quantity)
         assertTrue(bill.lines.all { it.priceStatus == PriceStatus.PRICE_REQUIRED })
         assertNull(bill.payablePaise)
+    }
+
+    @Test fun compoundHindiAndKannadaQuantitiesFlowIntoBillingParser() {
+        val hindi = VoiceBillingCommandParser.parse("do sau bais kilo chawal") as VoiceBillingCommand.AddItem
+        val kannada = VoiceBillingCommandParser.parse("munnoora nalavatthu gram sakkare") as VoiceBillingCommand.AddItem
+        val nativeHindi = VoiceBillingCommandParser.parse("एक सौ आठ किलो चावल") as VoiceBillingCommand.AddItem
+        assertEquals(222L, hindi.quantity)
+        assertEquals(340L, kannada.quantity)
+        assertEquals(108L, nativeHindi.quantity)
+        assertEquals("chawal", hindi.name)
+        assertEquals("sakkare", kannada.name)
     }
 
     @Test fun numericProductNameSurvivesKannadaQuantityAndUnitParsing() {

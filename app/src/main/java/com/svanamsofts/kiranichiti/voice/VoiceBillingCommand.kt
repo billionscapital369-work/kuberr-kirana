@@ -89,8 +89,16 @@ object VoiceBillingCommandParser {
         }.toList()
         val words = numberWords.mapNotNull { (word, number) ->
             wholeWord(word).find(text)?.let { NumberMatch(number, it.value, it.range.first, it.range.last + 1) }
+        } + SpokenNumberNormalizer.findMatches(text).map {
+            NumberMatch(it.value, text.substring(it.start, it.end), it.start, it.end)
         }
-        return (numeric + words).sortedBy { it.start }
+        val matches = (numeric + words).distinctBy { it.start to it.end }
+        return matches.filterNot { candidate ->
+            matches.any { other ->
+                other !== candidate && other.start <= candidate.start && other.end >= candidate.end &&
+                    other.end - other.start > candidate.end - candidate.start
+            }
+        }.sortedBy { it.start }
     }
     private fun findFirstNumber(text: String): NumberMatch? = findNumberMatches(text).firstOrNull()
     private fun findQuantityForUnit(text: String, unitStart: Int): NumberMatch? =

@@ -34,7 +34,7 @@ object OfflineSpeechModels {
             setOf(SpeechLanguage.KANNADA), KannadaIndicConformerArtifact.MODEL_BYTES,
             KannadaIndicConformerArtifact.MODEL_BYTES + KannadaIndicConformerArtifact.TOKENS_BYTES,
             "MIT (AI4Bharat IndicConformer and export); Apache-2.0 sherpa-onnx runtime", true,
-            "Kannada recognition is experimental and opt-in. Select it only for single-item Kannada evaluation; Hindi remains the default.",
+            "Kannada recognition remains experimental and accepts one bounded item utterance. Hindi Vosk is available as an alternate offline voice model.",
         ),
         OfflineSpeechModel("vosk-en-in", "Indian English", setOf(SpeechLanguage.ENGLISH), null, null, "Apache-2.0", false,
             "No English model is installed in this app."),

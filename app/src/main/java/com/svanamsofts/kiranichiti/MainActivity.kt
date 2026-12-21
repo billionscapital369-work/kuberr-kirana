@@ -15,7 +15,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -78,6 +77,8 @@ class MainActivity : ComponentActivity() {
 private fun BillingScreen(repository: BillingRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val appPreferences = remember(context) { context.getSharedPreferences("kuberr-billing-preferences", android.content.Context.MODE_PRIVATE) }
+    var displayLanguage by remember { mutableStateOf(BillingLanguage.fromPreference(appPreferences.getString("display-language", null))) }
     var bill by remember { mutableStateOf(Bill()) }
     var shopName by remember { mutableStateOf("KUBERR KIRANA") }
     var itemName by remember { mutableStateOf("") }
@@ -101,7 +102,7 @@ private fun BillingScreen(repository: BillingRepository) {
     var voicePreparing by remember { mutableStateOf(false) }
     var voiceProcessing by remember { mutableStateOf(false) }
     var voiceMessage by remember { mutableStateOf<String?>(null) }
-    var selectedVoiceModelId by remember { mutableStateOf(OfflineSpeechModels.HINDI_VOSK_ID) }
+    var selectedVoiceModelId by remember { mutableStateOf(resolveVoicePreference(appPreferences.getString("voice-model", null))) }
     var pendingVoiceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val voiceAdditionHistory = remember { VoiceAdditionHistory() }
     var correctingLineId by remember { mutableStateOf<String?>(null) }
@@ -144,6 +145,12 @@ private fun BillingScreen(repository: BillingRepository) {
                 }
             }
         })
+    }
+    LaunchedEffect(displayLanguage) {
+        appPreferences.edit().putString("display-language", displayLanguage.preferenceValue).apply()
+    }
+    LaunchedEffect(selectedVoiceModelId) {
+        appPreferences.edit().putString("voice-model", selectedVoiceModelId).apply()
     }
     finalHandler.value = { text, captureId ->
         if (captureGuard.accepts(captureId)) {
@@ -303,22 +310,31 @@ private fun BillingScreen(repository: BillingRepository) {
                     },
                 )
             } else {
-                Text(
-                    "KUBERR KIRANA",
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(30.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Text("K", color = Color.White, fontWeight = FontWeight.Bold) }
+                    }
+                    Text("KUBERR KIRANA", modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
                 OutlinedTextField(
                     value = shopName,
                     onValueChange = { shopName = it },
-                    label = { Text("Shop name") },
+                    label = { Text(billingText(displayLanguage, "shop")) },
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center),
                     singleLine = true,
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    listOf(BillingLanguage.KANNADA, BillingLanguage.HINDI, BillingLanguage.ENGLISH).forEach { language ->
+                        TextButton(onClick = { displayLanguage = language }) {
+                            Text(
+                                text = when (language) { BillingLanguage.KANNADA -> "ಕನ್ನಡ"; BillingLanguage.HINDI -> "हिन्दी"; BillingLanguage.ENGLISH -> "English" },
+                                fontWeight = if (displayLanguage == language) FontWeight.Bold else FontWeight.Normal,
+                                color = if (displayLanguage == language) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         bill = Bill()
@@ -388,18 +404,21 @@ private fun BillingScreen(repository: BillingRepository) {
                         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF4F8FA))) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("ADD AN ITEM", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                                Text("Offline speech · one bill item per utterance. Kannada is experimental and selected only when you choose it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Offline voice input · one confirmed billing row per utterance. Voice and display languages are selected independently.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(
-                                        enabled = !voiceListening && !voicePreparing && !voiceProcessing && correctingLineId == null,
-                                        onClick = { selectedVoiceModelId = OfflineSpeechModels.HINDI_VOSK_ID },
-                                        modifier = Modifier.weight(1f),
-                                    ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.HINDI_VOSK_ID) "✓ Hindi" else "Hindi", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                                     OutlinedButton(
                                         enabled = !voiceListening && !voicePreparing && !voiceProcessing && correctingLineId == null,
                                         onClick = { selectedVoiceModelId = OfflineSpeechModels.KANNADA_INDICCONFORMER_ID },
                                         modifier = Modifier.weight(1f),
-                                    ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) "✓ Kannada · test" else "Kannada · test", maxLines = 1, softWrap = false, fontSize = 11.sp) }
+                                    ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) "✓ ಕನ್ನಡ" else "ಕನ್ನಡ", maxLines = 1, softWrap = false, fontSize = 11.sp) }
+                                    OutlinedButton(
+                                        enabled = !voiceListening && !voicePreparing && !voiceProcessing && correctingLineId == null,
+                                        onClick = { selectedVoiceModelId = OfflineSpeechModels.HINDI_VOSK_ID },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.HINDI_VOSK_ID) "✓ हिन्दी" else "हिन्दी", maxLines = 1, softWrap = false, fontSize = 11.sp) }
+                                    TextButton(onClick = { voiceMessage = "English offline voice model is not installed. Kannada and Hindi remain available." }, modifier = Modifier.weight(1f)) {
+                                        Text("English", maxLines = 1, softWrap = false, fontSize = 11.sp)
+                                    }
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
@@ -530,29 +549,26 @@ private fun BillingScreen(repository: BillingRepository) {
                     }
                     item {
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("ITEMS", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Text(billingText(displayLanguage, "items").uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                             Spacer(Modifier.weight(1f))
                             Text("${bill.lines.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     item {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("S.No.", Modifier.width(28.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Item / Qty", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Rate", Modifier.width(58.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Total", Modifier.width(62.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(billingText(displayLanguage, "item"), Modifier.weight(1f), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Text(billingText(displayLanguage, "qty"), Modifier.width(52.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Text(billingText(displayLanguage, "rate"), Modifier.width(58.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Text(billingText(displayLanguage, "total"), Modifier.width(62.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                         }
                     }
-                    itemsIndexed(bill.lines, key = { _, line -> line.lineId }) { index, line ->
+                    items(bill.lines, key = { line -> line.lineId }) { line ->
                         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (line.lineId in pendingVoiceIds) Color(0xFFEAF7F1) else Color(0xFFF7FAFC))) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${index + 1}", Modifier.width(28.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                                Column(Modifier.weight(1f).padding(end = 4.dp)) {
-                                    Text(line.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    Text("${line.quantity} ${line.unit.label}${if (line.lineId in pendingVoiceIds) " · CHECK" else ""}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
-                                Text(line.unitPricePaise?.formatRupees() ?: "—", Modifier.width(58.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium)
-                                Text(line.amountPaise?.formatRupees() ?: "—", Modifier.width(62.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(line.name + if (line.lineId in pendingVoiceIds) " · CHECK" else "", Modifier.weight(1f).padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("${line.quantity} ${line.unit.label}", Modifier.width(52.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                Text(line.unitPricePaise?.formatRupees() ?: "—", Modifier.width(58.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                                Text(line.amountPaise?.formatRupees() ?: "—", Modifier.width(62.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 if (line.lineId in pendingVoiceIds) {
