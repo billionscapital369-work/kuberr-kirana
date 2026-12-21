@@ -1,7 +1,7 @@
 package com.svanamsofts.kiranichiti
 
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -9,73 +9,94 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
 import org.junit.Rule
 import org.junit.Test
 
 class BillingScreenTest {
     @get:Rule val composeRule = createAndroidComposeRule<MainActivity>()
 
-    @Test fun permanentDeveloperFooterIsVisibleOnBillingScreen() {
-        composeRule.onNodeWithText("Developer: www.svanamsofts.com | Vijayapur | 6360953674").assertIsDisplayed()
+    private fun openNewBill() {
+        composeRule.onNodeWithText("New bill").performScrollTo().performClick()
     }
 
-    @Test fun billingScreenShowsPrimaryActionsAndManualItemEntry() {
-        composeRule.onNodeWithText("ADD AN ITEM").assertIsDisplayed()
-        composeRule.onNodeWithText("Item name · free text").assertIsDisplayed()
+    @Test fun permanentDeveloperFooterAndFourApplicationPagesAreVisible() {
+        composeRule.onNodeWithText("Developer: www.svanamsofts.com | Vijayapur | 6360953674").assertIsDisplayed()
+        listOf("Sell", "Print", "Bills", "Settings").forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
+    }
+
+    @Test fun sellingScreenShowsLanguageTabsHorizontalTableAndPrimaryActions() {
+        composeRule.onNodeWithText("ಕನ್ನಡ").assertIsDisplayed()
+        composeRule.onNodeWithText("हिन्दी").assertIsDisplayed()
+        composeRule.onNodeWithText("English").assertIsDisplayed()
+        listOf("ವಸ್ತು", "ಪ್ರಮಾಣ", "ದರ", "ಒಟ್ಟು").forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
+        composeRule.onNodeWithText("Item 1").assertExists()
         composeRule.onNodeWithText("SAVE BILL").assertIsDisplayed()
         composeRule.onNodeWithText("WHATSAPP SHARE").assertIsDisplayed()
+        composeRule.onNodeWithText("Checkout").assertIsDisplayed()
     }
 
-    @Test fun HindiVoiceActionIsAvailableAndOldPlaceholderIsAbsent() {
-        composeRule.onNodeWithText("New bill").performClick()
-        composeRule.onNodeWithText("Record Hindi").performScrollTo().assertIsDisplayed()
+    @Test fun kannadaIsInitialVoiceChoiceAndEnglishVoiceExplainsItsUnavailableModel() {
+        openNewBill()
+        composeRule.onNodeWithText("✓ ಕನ್ನಡ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("English voice").performScrollTo().performClick()
+        composeRule.onNodeWithText("English offline voice model is not installed. Kannada and Hindi remain available.").assertIsDisplayed()
         composeRule.onAllNodesWithText("Voice entry is not available yet in the app.").assertCountEquals(0)
     }
 
-    @Test fun editedVoiceTranscriptNeedsExplicitConfirmationAndAddsUnpricedFreeText() {
-        composeRule.onNodeWithText("New bill").performClick()
-        composeRule.onNodeWithText("Editable Hindi transcript").performScrollTo().performTextInput("add two kg Sugar")
-        composeRule.onNodeWithText("Editable Hindi transcript").performTextReplacement("add three kg Sugar")
-        composeRule.onNodeWithText("Review command").performScrollTo().performClick()
-        composeRule.onNodeWithText("Confirm voice command").assertIsDisplayed()
-        composeRule.onNodeWithText("Add 3 kg Sugar. Seller price will remain required.").assertIsDisplayed()
-        composeRule.onNodeWithText("Confirm").performClick()
+    @Test fun reviewedVoiceTextAppearsInlineAndAddsAnUnpricedRowOnlyAfterAccept() {
+        openNewBill()
+        composeRule.onNodeWithText("Latest transcript (editable)").performScrollTo().performTextInput("add three kg Sugar")
+        composeRule.onNodeWithText("Use transcript").performScrollTo().performClick()
+        composeRule.onNodeWithText("Recognized Sugar").assertIsDisplayed()
+        composeRule.onNodeWithText("✓ Accept").performClick()
+        composeRule.onNodeWithText("Add item").performClick()
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Voice item added. Seller-confirmed price is required before checkout.").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Item added. Seller-confirmed rate is required before checkout.").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Sugar").assertIsDisplayed()
-        composeRule.onNodeWithText("Quantity  3 kg").assertIsDisplayed()
+        composeRule.onNodeWithText("3 kg").assertIsDisplayed()
         composeRule.onAllNodesWithText("PRICE REQUIRED").assertExists()
     }
 
-    @Test fun ambiguousPreviousItemIsShownForClarificationAndDoesNotChangeBill() {
-        composeRule.onNodeWithText("New bill").performClick()
-        composeRule.onNodeWithText("Editable Hindi transcript").performScrollTo().performTextInput("previous item")
-        composeRule.onNodeWithText("Review command").performScrollTo().performClick()
+    @Test fun productOnlyVoiceTextCanBeConfirmedBeforeQuantityEntry() {
+        openNewBill()
+        composeRule.onNodeWithText("Latest transcript (editable)").performScrollTo().performTextInput("Sugar")
+        composeRule.onNodeWithText("Use transcript").performScrollTo().performClick()
+        composeRule.onNodeWithText("Recognized Sugar").assertIsDisplayed()
+        composeRule.onNodeWithText("✓ Accept").performClick()
+        composeRule.onNodeWithText("Qty").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Add item").assertExists()
+    }
+
+    @Test fun ambiguousPreviousItemTextRequestsClarificationWithoutChangingBill() {
+        openNewBill()
+        composeRule.onNodeWithText("Latest transcript (editable)").performScrollTo().performTextInput("previous item")
+        composeRule.onNodeWithText("Use transcript").performScrollTo().performClick()
         composeRule.onNodeWithText("Clarification needed").assertIsDisplayed()
         composeRule.onNodeWithText("Please say whether to change, remove, or restore the previous item.").assertIsDisplayed()
         composeRule.onNodeWithText("Got it").performClick()
         composeRule.onAllNodesWithText("Sugar").assertCountEquals(0)
     }
 
-    @Test fun unpricedDraftCanBeSavedButCannotBeSharedAsAReceipt() {
+    @Test fun unpricedRowsCannotBeSharedAsReceipts() {
         val itemName = "Unpriced rice phase 1c"
-        val savedNotice = "Bill saved on this device."
         val priceNotice = "Confirm a seller price for $itemName before sharing the receipt."
 
-        composeRule.onNodeWithText("New bill").performClick()
-        composeRule.onNodeWithText("Item name · free text").performScrollTo().performTextInput(itemName)
-        composeRule.onNodeWithText("Add item").performScrollTo().performClick()
-        composeRule.onNodeWithText("SAVE BILL").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText(savedNotice).fetchSemanticsNodes().isNotEmpty()
-        }
-
+        openNewBill()
+        composeRule.onNodeWithText("Item 1").performScrollTo().performTextInput(itemName)
+        composeRule.onNodeWithText("Qty").performScrollTo().performTextInput("1")
+        composeRule.onNodeWithText("Unit").performClick()
+        composeRule.onNodeWithText("pc").performClick()
+        composeRule.onNodeWithText("Add item").performClick()
         composeRule.onNodeWithText("WHATSAPP SHARE").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText(priceNotice).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText(priceNotice).assertIsDisplayed()
+    }
+
+    @Test fun printPageContainsReceiptAndPrinterWorkflow() {
+        composeRule.onNodeWithText("Print").performClick()
+        composeRule.onNodeWithText("PDF receipts and Bluetooth printing").assertIsDisplayed()
     }
 }

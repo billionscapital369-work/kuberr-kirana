@@ -6,7 +6,13 @@ import com.svanamsofts.kiranichiti.billing.MeasureUnit
 import java.util.Locale
 
 sealed interface VoiceBillingCommand {
-    data class AddItem(val name: String, val quantity: Long, val unit: MeasureUnit, val transcript: String) : VoiceBillingCommand
+    data class AddItem(
+        val name: String,
+        val quantity: Long,
+        val unit: MeasureUnit,
+        val transcript: String,
+        val unitPricePaise: Long? = null,
+    ) : VoiceBillingCommand
     data class SetPreviousQuantity(val quantity: Long) : VoiceBillingCommand
     data object RemovePrevious : VoiceBillingCommand
     data object RestorePrevious : VoiceBillingCommand
@@ -68,20 +74,60 @@ object VoiceBillingCommandParser {
             ?: return VoiceBillingCommand.Clarify("I could not identify a quantity. Edit the transcript or enter the item manually.")
         if (quantityMatch.value <= 0)
             return VoiceBillingCommand.Clarify("I could not confidently identify the quantity. Please repeat or correct it.")
+        val amount = findMarkedAmount(text)
+        if (amount?.paise == null && amount != null) return VoiceBillingCommand.Clarify("I heard a rate or total but could not confidently identify its amount. Enter the amount in the Rate cell.")
+        val pricePaise = amount?.let { found ->
+            if (found.isTotal) {
+                if (found.paise % quantityMatch.value != 0L) {
+                    return VoiceBillingCommand.Clarify("The stated line total does not divide exactly by quantity. Keep the total for manual confirmation or enter a unit rate.")
+                }
+                found.paise / quantityMatch.value
+            } else found.paise
+        }
         var name = source
-        listOf(quantityMatch.start to quantityMatch.end, unitMatch.start to unitMatch.end)
+        val removableRanges = mutableListOf(quantityMatch.start to quantityMatch.end, unitMatch.start to unitMatch.end)
+        amount?.let { removableRanges += it.markerStart to it.markerEnd; removableRanges += it.start to it.end }
+        removableRanges
             .sortedByDescending { it.first }
             .forEach { (tokenStart, tokenEnd) -> name = name.replaceRange(tokenStart, tokenEnd, " ") }
-        listOf("add", "give", "put", "of", "the", "please", "item", "दालो", "डालो", "दे", "दीजिए", "देना", "की", "का", "के", "को", "ಮಾಡಿ", "ಕೊಡಿ", "ಹಾಕಿ", "kodi", "haaki", "haki")
+        listOf("add", "give", "put", "of", "the", "please", "item", "one", "rate", "price", "total", "amount", "rupees", "rupee", "एक", "रुपये", "रुपया", "रुपए", "ಬೆಲೆ", "ದರ", "ಒಟ್ಟು", "ರೂಪಾಯಿ", "ಒಂದು", "ಇನ್ನೊಂದು", "दालो", "डालो", "दे", "दीजिए", "देना", "की", "का", "के", "को", "ಮಾಡಿ", "ಕೊಡಿ", "ಕೊಡು", "ಹಾಕಿ", "ಹಾಕು", "kodi", "haaki", "haki")
             .forEach { name = name.replace(wholeWord(it), " ") }
         name = name.replace(Regex("\\s+"), " ")
             .trim { it.isWhitespace() || it in ".,;:!?\"'" }
         if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
-        return VoiceBillingCommand.AddItem(name, quantityMatch.value, unitMatch.unit, transcript.trim())
+        return VoiceBillingCommand.AddItem(name, quantityMatch.value, unitMatch.unit, transcript.trim(), pricePaise)
     }
 
     private data class NumberMatch(val value: Long, val token: String, val start: Int, val end: Int)
     private data class UnitMatch(val unit: MeasureUnit, val token: String, val start: Int, val end: Int)
+    private data class MarkedAmount(val paise: Long?, val start: Int, val end: Int, val markerStart: Int, val markerEnd: Int, val isTotal: Boolean)
+
+    private fun findMarkedAmount(text: String): MarkedAmount? {
+        val markers = listOf(
+            "rate" to false, "price" to false, "दर" to false, "ಬೆಲೆ" to false, "ದರ" to false,
+            "total" to true, "amount" to true, "कुल" to true, "रुपये" to false, "रुपया" to false,
+            "ರೂಪಾಯಿ" to false, "ಒಟ್ಟು" to true,
+        ).mapNotNull { (word, isTotal) ->
+            wholeWord(word).find(text)?.let { Triple(it.range.first, it.range.last + 1, isTotal) }
+        }.minByOrNull { it.first } ?: return null
+        val amountStart = markers.second
+        val rest = text.substring(amountStart)
+        val decimal = Regex("^\\s*(\\d+(?:[.,]\\d{1,2})?)").find(rest)
+        if (decimal != null) {
+            val value = decimal.groupValues[1].replace(',', '.')
+            val paise = runCatching {
+                java.math.BigDecimal(value).movePointRight(2).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact()
+            }.getOrNull()
+            return MarkedAmount(paise, amountStart + decimal.range.first, amountStart + decimal.range.last + 1, markers.first, markers.second, markers.third)
+        }
+        val after = SpokenNumberNormalizer.findMatches(rest).firstOrNull()
+        val before = if (after == null) findNumberMatches(text.substring(0, markers.first)).lastOrNull() else null
+        val number = after ?: before ?: return MarkedAmount(null, amountStart, amountStart, markers.first, markers.second, markers.third)
+        val start = if (after != null) amountStart + number.start else number.start
+        val end = if (after != null) amountStart + number.end else number.end
+        val paise = runCatching { Math.multiplyExact(number.value, 100L) }.getOrNull()
+        return MarkedAmount(paise, start, end, markers.first, markers.second, markers.third)
+    }
 
     private fun findNumberMatches(text: String): List<NumberMatch> {
         val numeric = Regex("(?<![\\p{L}])\\d+(?![\\p{L}])").findAll(text).mapNotNull { match ->
@@ -128,7 +174,7 @@ object VoiceBillingCommandParser {
 data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String)
 
 fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandPreview = when (command) {
-    is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}. Seller price will remain required.")
+    is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}${command.unitPricePaise?.let { " at ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: ""}. Confirm the item and seller price.")
     is VoiceBillingCommand.SetPreviousQuantity -> bill.lines.lastOrNull()?.let {
         VoiceCommandPreview(command, "Change ${it.name} from ${it.quantity} to ${command.quantity} ${it.unit.label}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
@@ -143,7 +189,8 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandP
 
 fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill = when (command) {
     is VoiceBillingCommand.AddItem -> bill.add(
-        BillLine(name = command.name, originalSpokenText = command.transcript, quantity = command.quantity, unit = command.unit),
+        BillLine(name = command.name, originalSpokenText = command.transcript, quantity = command.quantity, unit = command.unit)
+            .let { line -> command.unitPricePaise?.let(line::confirmPrice) ?: line },
     )
     is VoiceBillingCommand.SetPreviousQuantity -> {
         val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to change.")

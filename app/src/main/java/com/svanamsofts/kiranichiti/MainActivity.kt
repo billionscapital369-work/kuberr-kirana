@@ -13,18 +13,25 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -48,6 +55,7 @@ import com.svanamsofts.kiranichiti.voice.VoiceAdditionHistory
 import com.svanamsofts.kiranichiti.voice.VoiceBillingCommand
 import com.svanamsofts.kiranichiti.voice.VoiceBillingCommandParser
 import com.svanamsofts.kiranichiti.voice.VoiceCaptureMessages
+import com.svanamsofts.kiranichiti.voice.SpokenNumberNormalizer
 import com.svanamsofts.kiranichiti.voice.applyConfirmedVoiceCommand
 import com.svanamsofts.kiranichiti.voice.previewVoiceCommand
 import com.svanamsofts.kiranichiti.voice.replaceLineFromVoice
@@ -82,12 +90,22 @@ private fun BillingScreen(repository: BillingRepository) {
     var bill by remember { mutableStateOf(Bill()) }
     var shopName by remember { mutableStateOf("KUBERR KIRANA") }
     var itemName by remember { mutableStateOf("") }
-    var quantity by remember { mutableStateOf("1") }
-    var selectedUnit by remember { mutableStateOf(MeasureUnit.PIECE) }
+    var quantity by remember { mutableStateOf("") }
+    var selectedUnit by remember { mutableStateOf<MeasureUnit?>(null) }
+    var activeCell by remember { mutableStateOf("item") }
+    var pendingProductConfirmation by remember { mutableStateOf(false) }
+    var voiceDraftActive by remember { mutableStateOf(false) }
+    var draftSpokenText by remember { mutableStateOf<String?>(null) }
+    val itemFocusRequester = remember { FocusRequester() }
+    val quantityFocusRequester = remember { FocusRequester() }
+    val rateFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     var priceText by remember { mutableStateOf("") }
+    val draftHasContent = itemName.isNotBlank() || quantity.isNotBlank() || selectedUnit != null || priceText.isNotBlank()
     var discountText by remember { mutableStateOf("") }
     var adjustmentText by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var selectedPage by remember { mutableStateOf(1) }
     var checkoutOpen by remember { mutableStateOf(false) }
     var receipt by remember { mutableStateOf<Receipt?>(null) }
     var editLine by remember { mutableStateOf<BillLine?>(null) }
@@ -152,31 +170,105 @@ private fun BillingScreen(repository: BillingRepository) {
     LaunchedEffect(selectedVoiceModelId) {
         appPreferences.edit().putString("voice-model", selectedVoiceModelId).apply()
     }
-    finalHandler.value = { text, captureId ->
+    val commitDraftItem: () -> Unit = {
+        val currentQuantity = quantity.toLongOrNull()
+        val currentPrice = runCatching { parseRupeesPaise(priceText) }
+        if (pendingProductConfirmation) {
+            notice = "Accept or reject the recognized product before adding the row."
+        } else if (itemName.isBlank() || currentQuantity == null || currentQuantity <= 0 || selectedUnit == null) {
+            notice = "Enter an item name, positive quantity and unit."
+        } else if (currentPrice.isFailure) {
+            notice = currentPrice.exceptionOrNull()?.message ?: "Enter a valid rate."
+        } else {
+            val line = BillLine(
+                name = itemName.trim(),
+                originalSpokenText = draftSpokenText,
+                quantity = currentQuantity,
+                unit = requireNotNull(selectedUnit),
+            ).let { draft -> currentPrice.getOrNull()?.let(draft::confirmPrice) ?: draft }
+            runCatching { bill.add(line) }.onSuccess { updated ->
+                bill = updated
+                if (voiceDraftActive) voiceAdditionHistory.record(line.lineId)
+                pendingProductConfirmation = false
+                voiceDraftActive = false
+                draftSpokenText = null
+                itemName = ""
+                quantity = ""
+                selectedUnit = null
+                priceText = ""
+                activeCell = "item"
+                notice = if (line.priceStatus == PriceStatus.PRICE_REQUIRED) "Item added. Seller-confirmed rate is required before checkout." else "Item added."
+                focusManager.clearFocus()
+                scope.launch {
+                    runCatching { repository.save(updated, shopName = shopName, details = "Added ${line.name}", lineId = line.lineId) }
+                        .onFailure { notice = "Item is on screen but could not be saved: ${it.message}" }
+                    kotlinx.coroutines.delay(80)
+                    itemFocusRequester.requestFocus()
+                }
+            }.onFailure { notice = it.message ?: "The item was not added." }
+        }
+    }
+    finalHandler.value = final@{ text, captureId ->
         if (captureGuard.accepts(captureId)) {
             voiceTranscript = text
             when (val command = VoiceBillingCommandParser.parse(text)) {
-                is VoiceBillingCommand.AddItem -> runCatching {
+                is VoiceBillingCommand.AddItem -> {
                     val replacementId = correctingLineId
-                    val updated = if (replacementId == null) applyConfirmedVoiceCommand(bill, command)
-                        else replaceLineFromVoice(bill, replacementId, command)
-                    val line = replacementId?.let { id -> updated.lines.singleOrNull { it.lineId == id } } ?: updated.lines.last()
-                    bill = updated
-                    correctingLineId = null
+                    if (replacementId == null) {
+                        pendingProductConfirmation = true
+                        voiceDraftActive = true
+                        draftSpokenText = command.transcript
+                        itemName = command.name
+                        quantity = command.quantity.toString()
+                        selectedUnit = command.unit
+                        priceText = command.unitPricePaise?.toRupeesText() ?: ""
+                        activeCell = "item"
+                        voiceMessage = "Recognized ${command.name}. Accept or reject it in the item row."
+                        scope.launch {
+                            kotlinx.coroutines.delay(80)
+                            itemFocusRequester.requestFocus()
+                        }
+                    } else runCatching { replaceLineFromVoice(bill, replacementId, command) }
+                        .onSuccess { updated ->
+                            val line = updated.lines.singleOrNull { it.lineId == replacementId }
+                            if (line == null) voiceMessage = "The original row was kept; the correction target is no longer on the bill."
+                            else {
+                                bill = updated
+                                correctingLineId = null
+                                pendingVoiceIds = pendingVoiceIds - line.lineId
+                                voiceAdditionHistory.record(line.lineId)
+                                voiceMessage = "Corrected ${line.name}. Confirm its new price before checkout."
+                                scope.launch { runCatching { repository.save(updated, shopName = shopName, eventType = "VOICE_ITEM_CORRECTED", details = "Voice corrected ${line.name}", lineId = line.lineId) }.onFailure { notice = it.message } }
+                            }
+                        }.onFailure {
+                            correctingLineId = null
+                            voiceMessage = it.message ?: "Could not correct the item. The original row was kept."
+                        }
                     if (replacementId != null) {
                         captureGuard.invalidate()
                         voiceSession.cancelListening()
                         voiceListening = false
                     }
-                    pendingVoiceIds = pendingVoiceIds + line.lineId
-                    voiceAdditionHistory.record(line.lineId)
-                    voiceMessage = "Added ${line.name}. Confirm or correct it; seller price is required."
-                    scope.launch { runCatching { repository.save(updated, shopName = shopName, eventType = "VOICE_ITEM_ADDED", details = "Voice added ${line.name}", lineId = line.lineId) }.onFailure { notice = "Could not save voice item: ${it.message}" } }
-                }.onFailure {
-                    correctingLineId = null
-                    voiceMessage = it.message ?: "Could not add the recognised item. The original row was kept."
                 }
                 is VoiceBillingCommand.Clarify -> {
+                    if (correctingLineId == null && activeCell == "item" && isLikelyProductOnly(text)) {
+                        itemName = text.trim()
+                        pendingProductConfirmation = true
+                        voiceDraftActive = true
+                        draftSpokenText = text
+                        voiceMessage = "Recognized ${text.trim()}. Accept it in the item row, then enter quantity and unit."
+                        scope.launch { kotlinx.coroutines.delay(80); itemFocusRequester.requestFocus() }
+                        return@final
+                    }
+                    if (correctingLineId == null && activeCell == "rate") {
+                        val paise = runCatching { parseRupeesPaise(text) }.getOrNull()
+                            ?: SpokenNumberNormalizer.parse(text)?.let { amount -> runCatching { Math.multiplyExact(amount, 100L) }.getOrNull() }
+                        if (paise != null) {
+                            priceText = paise.toRupeesText()
+                            voiceMessage = "Rate recognized as ₹${priceText}. Confirm it before adding the row."
+                            return@final
+                        }
+                    }
                     if (correctingLineId != null) {
                         correctingLineId = null
                         captureGuard.invalidate()
@@ -234,7 +326,14 @@ private fun BillingScreen(repository: BillingRepository) {
     }
 
     Scaffold(bottomBar = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf("Sell", "Print", "Bills", "Settings").forEachIndexed { index, label ->
+                    TextButton(onClick = { selectedPage = index + 1 }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                        Text(label, maxLines = 1, softWrap = false, fontWeight = if (selectedPage == index + 1) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
             HorizontalDivider()
             Text(
                 "Developer: www.svanamsofts.com | Vijayapur | 6360953674",
@@ -335,71 +434,221 @@ private fun BillingScreen(repository: BillingRepository) {
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        bill = Bill()
-                        shopName = "KUBERR KIRANA"
-                        discountText = ""
-                        adjustmentText = ""
-                        notice = null
-                    }) { Text("New bill", maxLines = 1, softWrap = false) }
-                    Box {
-                        TextButton(onClick = { showResume = true }) { Text("Resume (${openBills.size})", maxLines = 1, softWrap = false) }
-                        DropdownMenu(expanded = showResume, onDismissRequest = { showResume = false }) {
-                            openBills.forEach { saved ->
-                                DropdownMenuItem(text = { Text(saved.billNumber) }, onClick = {
-                                    showResume = false
-                                    scope.launch { repository.load(saved.id)?.let {
-                                        bill = it.bill
-                                        shopName = it.header.shopName
-                                        discountText = it.bill.discountPaise.toRupeesText()
-                                        adjustmentText = it.bill.adjustmentPaise.toSignedRupeesText()
-                                    } }
-                                })
-                            }
-                            if (openBills.isEmpty()) DropdownMenuItem(text = { Text("No unfinished bills") }, onClick = { showResume = false })
+                if (selectedPage == 1) {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(billingText(displayLanguage, "items").uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Spacer(Modifier.weight(1f))
+                            Text("${bill.lines.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Box {
-                        TextButton(onClick = { showHistory = true }) { Text("History", maxLines = 1, softWrap = false) }
-                        DropdownMenu(expanded = showHistory, onDismissRequest = { showHistory = false }) {
-                            history.take(30).forEach { saved ->
-                                DropdownMenuItem(text = { Text("${saved.billNumber} · ${saved.status}") }, onClick = {
-                                    showHistory = false
-                                    scope.launch {
-                                        repository.load(saved.id)?.let { savedBill ->
-                                            runCatching {
-                                                when (savedBill.header.status) {
-                                                    "COMPLETED" -> savedBill.bill.toReceipt(
-                                                        saved.billNumber,
-                                                        savedBill.payments,
-                                                        savedBill.header.createdAt,
-                                                        savedBill.header.shopName,
-                                                    )
-                                                    "OPEN" -> savedBill.bill.toUnpaidDraftReceipt(
-                                                        saved.billNumber,
-                                                        savedBill.header.shopName,
-                                                        savedBill.header.createdAt,
-                                                    )
-                                                    else -> error("Cancelled bills cannot be issued as receipts.")
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(billingText(displayLanguage, "item"), Modifier.weight(1f), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                                Text(billingText(displayLanguage, "qty"), Modifier.width(72.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                                Text(billingText(displayLanguage, "rate"), Modifier.width(68.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                                Text(billingText(displayLanguage, "total"), Modifier.width(72.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                    items(bill.lines, key = { line -> line.lineId }) { line ->
+                        Surface(Modifier.fillMaxWidth(), color = if (line.lineId in pendingVoiceIds) Color(0xFFEAF7F1) else Color(0xFFF7FAFC)) {
+                            Column {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(line.name + if (line.lineId in pendingVoiceIds) " · CHECK" else "", Modifier.weight(1f).padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("${line.quantity} ${line.unit.label}", Modifier.width(72.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                Text(line.unitPricePaise?.formatRupees() ?: "—", Modifier.width(68.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                                Text(line.amountPaise?.formatRupees() ?: "—", Modifier.width(72.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                if (line.lineId in pendingVoiceIds) {
+                                    TextButton(onClick = { pendingVoiceIds = pendingVoiceIds - line.lineId; voiceAdditionHistory.confirm(line.lineId); voiceMessage = "${line.name} confirmed." }) { Text("Confirm", maxLines = 1, softWrap = false) }
+                                }
+                                TextButton(onClick = {
+                                    captureGuard.invalidate()
+                                    if (voiceListening) voiceSession.cancelListening()
+                                    voiceListening = false
+                                    voiceProcessing = false
+                                    voiceTranscript = ""
+                                    voicePreview = null
+                                    correctingLineId = line.lineId
+                                    voiceMessage = "Correction pending for ${line.name}. Speak the replacement; the current row stays until it parses."
+                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                                        startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
+                                            { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
+                                    else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }) { Text("✕", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.error) }
+                                TextButton(onClick = { editLine = line }) { Text("Edit", maxLines = 1, softWrap = false) }
+                                TextButton(onClick = {
+                                    runCatching { bill.remove(line.lineId) }.onSuccess { updated ->
+                                        voiceAdditionHistory.remove(line.lineId)
+                                        pendingVoiceIds = pendingVoiceIds - line.lineId
+                                        bill = updated
+                                        scope.launch { runCatching { repository.save(updated, shopName = shopName, eventType = "ITEM_REMOVED", details = "Removed ${line.name}", lineId = line.lineId) }.onFailure { notice = it.message } }
+                                    }.onFailure { notice = it.message ?: "Cannot remove item with current discount/adjustment." }
+                                }) { Text("Remove", maxLines = 1, softWrap = false) }
+                            }
+                            }
+                        }
+                    }
+                    item {
+                        var unitExpanded by remember { mutableStateOf(false) }
+                        val amountPreview = runCatching {
+                            val q = quantity.toLongOrNull() ?: return@runCatching null
+                            if (selectedUnit == null) return@runCatching null
+                            val price = parseRupeesPaise(priceText) ?: return@runCatching null
+                            Math.multiplyExact(q, price).formatRupees()
+                        }.getOrNull()
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = itemName,
+                                onValueChange = { itemName = it },
+                                placeholder = { Text("Item ${bill.lines.size + 1}", maxLines = 1) },
+                                modifier = Modifier.weight(1f).border(if (activeCell == "item") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(itemFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "item" },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { quantityFocusRequester.requestFocus() }),
+                            )
+                            Column(Modifier.width(72.dp).padding(start = 3.dp), horizontalAlignment = Alignment.End) {
+                                OutlinedTextField(
+                                    value = quantity,
+                                    onValueChange = { quantity = it.filter(Char::isDigit) },
+                                    placeholder = { Text("Qty", maxLines = 1) },
+                                    modifier = Modifier.width(68.dp).border(if (activeCell == "qty") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(quantityFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "qty" },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onNext = { rateFocusRequester.requestFocus() }),
+                                )
+                                Box {
+                                    TextButton(onClick = { unitExpanded = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text(selectedUnit?.label ?: "Unit", maxLines = 1, softWrap = false) }
+                                    DropdownMenu(expanded = unitExpanded, onDismissRequest = { unitExpanded = false }) {
+                                        MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; unitExpanded = false; rateFocusRequester.requestFocus() }) }
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = priceText,
+                                onValueChange = { priceText = it },
+                                placeholder = { Text("₹ Rate", maxLines = 1, softWrap = false) },
+                                modifier = Modifier.width(68.dp).padding(start = 3.dp).border(if (activeCell == "rate") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(rateFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "rate" },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { commitDraftItem() }),
+                            )
+                            Text(amountPreview ?: "—", Modifier.width(72.dp).padding(start = 3.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        }
+                        LaunchedEffect(bill.id, bill.lines.size, selectedPage) {
+                            if (selectedPage == 1) itemFocusRequester.requestFocus()
+                        }
+                        if (pendingProductConfirmation) {
+                            Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Recognized $itemName", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = {
+                                    pendingProductConfirmation = false
+                                    activeCell = "qty"
+                                    quantityFocusRequester.requestFocus()
+                                }) { Text("✓ Accept") }
+                                TextButton(onClick = {
+                                    pendingProductConfirmation = false
+                                    voiceDraftActive = false
+                                    draftSpokenText = null
+                                    itemName = ""
+                                    quantity = ""
+                                    selectedUnit = null
+                                    priceText = ""
+                                    activeCell = "item"
+                                    itemFocusRequester.requestFocus()
+                        }) { Text("Reject") }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = commitDraftItem, enabled = itemName.isNotBlank()) { Text("Add item", maxLines = 1) }
+                        }
+                    }
+                    item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            if (bill.lines.isNotEmpty() || draftHasContent) {
+                                notice = "Save or finish the current bill before starting a new bill."
+                                return@TextButton
+                            }
+                            bill = Bill()
+                            shopName = "KUBERR KIRANA"
+                            itemName = ""
+                            quantity = ""
+                            selectedUnit = null
+                            priceText = ""
+                            pendingProductConfirmation = false
+                            voiceDraftActive = false
+                            draftSpokenText = null
+                            voiceTranscript = ""
+                            voicePreview = null
+                            correctingLineId = null
+                            captureGuard.invalidate()
+                            if (voiceListening) voiceSession.cancelListening()
+                            voiceListening = false
+                            voiceProcessing = false
+                            voiceMessage = null
+                            discountText = ""
+                            adjustmentText = ""
+                            notice = null
+                        }) { Text("New bill", maxLines = 1, softWrap = false) }
+                        Box {
+                            TextButton(onClick = { showResume = true }) { Text("Resume (${openBills.size})", maxLines = 1, softWrap = false) }
+                            DropdownMenu(expanded = showResume, onDismissRequest = { showResume = false }) {
+                                openBills.forEach { saved ->
+                                    DropdownMenuItem(text = { Text(saved.billNumber) }, onClick = {
+                                        showResume = false
+                                        scope.launch { repository.load(saved.id)?.let {
+                                            bill = it.bill
+                                            shopName = it.header.shopName
+                                            discountText = it.bill.discountPaise.toRupeesText()
+                                            adjustmentText = it.bill.adjustmentPaise.toSignedRupeesText()
+                                        } }
+                                    })
+                                }
+                                if (openBills.isEmpty()) DropdownMenuItem(text = { Text("No unfinished bills") }, onClick = { showResume = false })
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { showHistory = true }) { Text("History", maxLines = 1, softWrap = false) }
+                            DropdownMenu(expanded = showHistory, onDismissRequest = { showHistory = false }) {
+                                history.take(30).forEach { saved ->
+                                    DropdownMenuItem(text = { Text("${saved.billNumber} · ${saved.status}") }, onClick = {
+                                        showHistory = false
+                                        scope.launch {
+                                            repository.load(saved.id)?.let { savedBill ->
+                                                runCatching {
+                                                    when (savedBill.header.status) {
+                                                        "COMPLETED" -> savedBill.bill.toReceipt(
+                                                            saved.billNumber,
+                                                            savedBill.payments,
+                                                            savedBill.header.createdAt,
+                                                            savedBill.header.shopName,
+                                                        )
+                                                        "OPEN" -> savedBill.bill.toUnpaidDraftReceipt(
+                                                            saved.billNumber,
+                                                            savedBill.header.shopName,
+                                                            savedBill.header.createdAt,
+                                                        )
+                                                        else -> error("Cancelled bills cannot be issued as receipts.")
+                                                    }
+                                                }.onSuccess { savedReceipt ->
+                                                    bill = savedBill.bill
+                                                    shopName = savedBill.header.shopName
+                                                    receipt = savedReceipt
+                                                }.onFailure { error ->
+                                                    notice = error.message ?: "This bill needs confirmed prices before it can be shared."
                                                 }
-                                            }.onSuccess { savedReceipt ->
-                                                bill = savedBill.bill
-                                                shopName = savedBill.header.shopName
-                                                receipt = savedReceipt
-                                            }.onFailure { error ->
-                                                notice = error.message ?: "This bill needs confirmed prices before it can be shared."
                                             }
                                         }
-                                    }
-                                })
+                                    })
+                                }
+                                if (history.isEmpty()) DropdownMenuItem(text = { Text("No saved bills") }, onClick = { showHistory = false })
                             }
-                            if (history.isEmpty()) DropdownMenuItem(text = { Text("No saved bills") }, onClick = { showHistory = false })
                         }
                     }
-                }
-
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    }
                     item {
                         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF4F8FA))) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -417,7 +666,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         modifier = Modifier.weight(1f),
                                     ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.HINDI_VOSK_ID) "✓ हिन्दी" else "हिन्दी", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                                     TextButton(onClick = { voiceMessage = "English offline voice model is not installed. Kannada and Hindi remain available." }, modifier = Modifier.weight(1f)) {
-                                        Text("English", maxLines = 1, softWrap = false, fontSize = 11.sp)
+                                        Text("English voice", maxLines = 1, softWrap = false, fontSize = 11.sp)
                                     }
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -484,43 +733,35 @@ private fun BillingScreen(repository: BillingRepository) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         onClick = {
-                                            voicePreview = previewVoiceCommand(bill, VoiceBillingCommandParser.parse(voiceTranscript))
-                                            voiceMessage = null
+                                            when (val command = VoiceBillingCommandParser.parse(voiceTranscript)) {
+                                                is VoiceBillingCommand.AddItem -> {
+                                                    itemName = command.name
+                                                    quantity = command.quantity.toString()
+                                                    selectedUnit = command.unit
+                                                    priceText = command.unitPricePaise?.toRupeesText() ?: ""
+                                                    pendingProductConfirmation = true
+                                                    voiceDraftActive = true
+                                                    draftSpokenText = command.transcript
+                                                    voiceMessage = "Recognized ${command.name}. Accept or reject it in the item row."
+                                                }
+                                                is VoiceBillingCommand.Clarify -> if (activeCell == "item" && isLikelyProductOnly(voiceTranscript)) {
+                                                    itemName = voiceTranscript.trim()
+                                                    pendingProductConfirmation = true
+                                                    voiceDraftActive = true
+                                                    draftSpokenText = voiceTranscript
+                                                    voiceMessage = "Recognized ${voiceTranscript.trim()}. Accept it in the item row, then enter quantity and unit."
+                                                } else voicePreview = previewVoiceCommand(bill, command)
+                                                else -> voicePreview = previewVoiceCommand(bill, command)
+                                            }
                                         },
                                         enabled = voiceTranscript.isNotBlank(),
                                         modifier = Modifier.weight(1f),
-                                    ) { Text("Review command", maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                                    ) { Text("Use transcript", maxLines = 1, softWrap = false, fontSize = 12.sp) }
                                     TextButton(onClick = { voiceTranscript = ""; voicePreview = null; voiceMessage = null }, enabled = voiceTranscript.isNotBlank()) {
                                         Text("Clear", maxLines = 1, softWrap = false)
                                     }
                                 }
                                 voiceMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                                OutlinedTextField(itemName, { itemName = it }, label = { Text("Item name · free text") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                                    var expanded by remember { mutableStateOf(false) }
-                                    Box {
-                                        OutlinedButton(onClick = { expanded = true }) { Text(selectedUnit.label, maxLines = 1, softWrap = false) }
-                                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                            MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; expanded = false }) }
-                                        }
-                                    }
-                                }
-                                OutlinedTextField(priceText, { priceText = it }, label = { Text("Seller confirmed unit price (₹); blank = required") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                                Button(onClick = {
-                                    val q = quantity.toLongOrNull()
-                                    if (q == null || q <= 0 || itemName.isBlank()) notice = "Enter item wording and a positive whole-number quantity."
-                                    else {
-                                        val price = runCatching { parseRupeesPaise(priceText) }.getOrElse { notice = it.message; return@Button }
-                                        val newLine = BillLine(name = itemName.trim(), quantity = q, unit = selectedUnit)
-                                            .let { if (price == null) it else it.confirmPrice(price) }
-                                        bill = bill.add(newLine)
-                                        val current = bill
-                                        scope.launch { runCatching { repository.save(current, shopName = shopName, details = "Added ${newLine.name}") }.onFailure { notice = "Could not save bill: ${it.message}" } }
-                                        itemName = ""; priceText = ""
-                                        notice = if (price == null) "Item saved; price required before checkout." else "Item saved."
-                                    }
-                                }, modifier = Modifier.fillMaxWidth()) { Text("Add item", maxLines = 1, softWrap = false) }
                             }
                         }
                     }
@@ -544,59 +785,6 @@ private fun BillingScreen(repository: BillingRepository) {
                                         notice = "Bill totals saved."
                                     }.onFailure { notice = it.message }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Apply discount and adjustment", maxLines = 1, softWrap = false) }
-                            }
-                        }
-                    }
-                    item {
-                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(billingText(displayLanguage, "items").uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                            Spacer(Modifier.weight(1f))
-                            Text("${bill.lines.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    item {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(billingText(displayLanguage, "item"), Modifier.weight(1f), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                            Text(billingText(displayLanguage, "qty"), Modifier.width(52.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                            Text(billingText(displayLanguage, "rate"), Modifier.width(58.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                            Text(billingText(displayLanguage, "total"), Modifier.width(62.dp), maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                        }
-                    }
-                    items(bill.lines, key = { line -> line.lineId }) { line ->
-                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (line.lineId in pendingVoiceIds) Color(0xFFEAF7F1) else Color(0xFFF7FAFC))) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(line.name + if (line.lineId in pendingVoiceIds) " · CHECK" else "", Modifier.weight(1f).padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text("${line.quantity} ${line.unit.label}", Modifier.width(52.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-                                Text(line.unitPricePaise?.formatRupees() ?: "—", Modifier.width(58.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                                Text(line.amountPaise?.formatRupees() ?: "—", Modifier.width(62.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                if (line.lineId in pendingVoiceIds) {
-                                    TextButton(onClick = { pendingVoiceIds = pendingVoiceIds - line.lineId; voiceAdditionHistory.confirm(line.lineId); voiceMessage = "${line.name} confirmed." }) { Text("Confirm", maxLines = 1, softWrap = false) }
-                                }
-                                TextButton(onClick = {
-                                    captureGuard.invalidate()
-                                    if (voiceListening) voiceSession.cancelListening()
-                                    voiceListening = false
-                                    voiceProcessing = false
-                                    voiceTranscript = ""
-                                    voicePreview = null
-                                    correctingLineId = line.lineId
-                                    voiceMessage = "Correction pending for ${line.name}. Speak the replacement; the current row stays until it parses."
-                                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                                        startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
-                                            { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
-                                    else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }) { Text("✕", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.error) }
-                                TextButton(onClick = { editLine = line }) { Text("Edit", maxLines = 1, softWrap = false) }
-                                TextButton(onClick = {
-                                    runCatching { bill.remove(line.lineId) }.onSuccess { updated ->
-                                        voiceAdditionHistory.remove(line.lineId)
-                                        pendingVoiceIds = pendingVoiceIds - line.lineId
-                                        bill = updated
-                                        scope.launch { runCatching { repository.save(updated, shopName = shopName, eventType = "ITEM_REMOVED", details = "Removed ${line.name}", lineId = line.lineId) }.onFailure { notice = it.message } }
-                                    }.onFailure { notice = it.message ?: "Cannot remove item with current discount/adjustment." }
-                                }) { Text("Remove", maxLines = 1, softWrap = false) }
                             }
                         }
                     }
@@ -662,7 +850,8 @@ private fun BillingScreen(repository: BillingRepository) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            if (bill.lines.isEmpty()) notice = "Add an item before saving the bill."
+                            if (draftHasContent) notice = "Finish or clear the active item before saving. Its current fields remain on screen."
+                            else if (bill.lines.isEmpty()) notice = "Add an item before saving the bill."
                             else scope.launch {
                                 runCatching { repository.save(bill, shopName = shopName, details = "Draft saved") }
                                     .onSuccess { notice = "Bill saved on this device." }
@@ -673,7 +862,8 @@ private fun BillingScreen(repository: BillingRepository) {
                     ) { Text("SAVE BILL", maxLines = 1, softWrap = false, fontSize = 12.sp) }
                     Button(
                         onClick = {
-                            scope.launch {
+                            if (draftHasContent) notice = "Finish or clear the active item before sharing the bill."
+                            else scope.launch {
                                 runCatching {
                                     val draft = bill.toUnpaidDraftReceipt("DRAFT-${bill.id.take(8).uppercase()}", shopName)
                                     shareReceipt(context, draft, null)
@@ -685,10 +875,69 @@ private fun BillingScreen(repository: BillingRepository) {
                     ) { Text("WHATSAPP SHARE", maxLines = 1, softWrap = false, fontSize = 12.sp) }
                 }
                 Button(
-                    onClick = { checkoutOpen = true },
-                    enabled = bill.lines.isNotEmpty() && bill.payablePaise != null,
+                    onClick = { if (draftHasContent) notice = "Finish or clear the active item before checkout." else checkoutOpen = true },
+                    enabled = !draftHasContent && bill.lines.isNotEmpty() && bill.payablePaise != null,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Checkout", maxLines = 1, softWrap = false) }
+                } else {
+                    Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when (selectedPage) {
+                            2 -> {
+                                Text("PDF receipts and Bluetooth printing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Choose a saved bill to open its receipt, create a PDF or print it.", style = MaterialTheme.typography.bodySmall)
+                                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(history.filter { it.status == "COMPLETED" }, key = { it.id }) { saved ->
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${saved.billNumber} · ${saved.shopName}", Modifier.weight(1f), maxLines = 1)
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    val loaded = repository.load(saved.id)
+                                                    if (loaded == null) notice = "Saved bill could not be loaded."
+                                                    else runCatching { loaded.bill.toReceipt(saved.billNumber, loaded.payments, saved.createdAt, saved.shopName) }
+                                                        .onSuccess { bill = loaded.bill; shopName = saved.shopName; receipt = it }
+                                                        .onFailure { notice = it.message ?: "Receipt needs confirmed prices." }
+                                                }
+                                            }) { Text("Open receipt") }
+                                        }
+                                    }
+                                }
+                            }
+                            3 -> {
+                                Text("Saved bills", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(openBills, key = { it.id }) { saved ->
+                                        TextButton(onClick = {
+                                            scope.launch { repository.load(saved.id)?.let { bill = it.bill; shopName = it.header.shopName; selectedPage = 1 } }
+                                        }, modifier = Modifier.fillMaxWidth()) { Text("Resume ${saved.billNumber} · ${saved.shopName}", maxLines = 1) }
+                                    }
+                                    items(history, key = { "history-${it.id}" }) { saved ->
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                val loaded = repository.load(saved.id)
+                                                if (loaded == null) notice = "Saved bill could not be loaded."
+                                                else {
+                                                    bill = loaded.bill
+                                                    shopName = saved.shopName
+                                                    if (saved.status == "COMPLETED") runCatching { loaded.bill.toReceipt(saved.billNumber, loaded.payments, saved.createdAt, saved.shopName) }
+                                                        .onSuccess { receipt = it }
+                                                        .onFailure { notice = it.message ?: "Receipt needs confirmed prices." }
+                                                }
+                                            }
+                                        }, modifier = Modifier.fillMaxWidth()) { Text("${saved.billNumber} · ${saved.status} · ${saved.shopName}", maxLines = 1) }
+                                    }
+                                }
+                            }
+                            else -> {
+                                Text("Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Display language and voice model are stored independently.", style = MaterialTheme.typography.bodySmall)
+                                Text("Voice model: ${if (selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) "Kannada · experimental" else "Hindi Vosk"}")
+                                Text("English offline recognition is unavailable because no English model is installed.", style = MaterialTheme.typography.bodySmall)
+                                Text("Product catalogue setup is not present in this repository; unknown spoken products are kept as bill text and are never auto-created.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        notice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
             }
         }
     }
@@ -783,6 +1032,15 @@ private fun EditLineDialog(line: BillLine, onDismiss: () -> Unit, onSave: (BillL
         }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+private fun isLikelyProductOnly(text: String): Boolean {
+    val normalized = text.trim().lowercase()
+    if (normalized.isBlank()) return false
+    val commandWords = listOf("previous", "remove", "delete", "restore", "quantity", "rate", "price", "total", "amount", "दर", "ದರ", "ಒಟ್ಟು", "ಕಳೆದ", "ಹಿಂದಿನ", "पिछले", "हटाओ", "वापस")
+    if (commandWords.any { normalized.contains(it) }) return false
+    val units = listOf("kilogram", "kilo", "kg", "gram", "grams", "packet", "packets", "litre", "liter", "litre", "ml", "piece", "pieces", "dozen", "किलो", "ग्राम", "पैकेट", "लीटर", "ಕಿಲೋ", "ಗ್ರಾಂ", "ಪ್ಯಾಕೆಟ್", "ಲಿಟರ್", "ಪೀಸ್")
+    return units.none { Regex("(?<![\\p{L}])${Regex.escape(it)}(?![\\p{L}])").containsMatchIn(normalized) }
 }
 
 @Composable

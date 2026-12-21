@@ -10,6 +10,8 @@ class SpokenNumberNormalizerTest {
         assertEquals(340L, SpokenNumberNormalizer.parse("munnoora nalavatthu"))
         assertEquals(228L, SpokenNumberNormalizer.parse("yaradnoora ippatentu"))
         assertEquals(25L, SpokenNumberNormalizer.parse("ippathaidu"))
+        assertEquals(55L, SpokenNumberNormalizer.parse("fifty five"))
+        assertEquals(55L, SpokenNumberNormalizer.parse("ಐವತ್ತೈದು"))
     }
 
     @Test fun parsesRequestedHindiCompoundNumbers() {

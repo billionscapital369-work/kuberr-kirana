@@ -51,6 +51,9 @@ object SpokenNumberNormalizer {
         "चालीस" to 40L, "chaalis" to 40L, "पचास" to 50L, "pachaas" to 50L,
         "साठ" to 60L, "saath" to 60L, "सत्तर" to 70L, "sattar" to 70L,
         "अस्सी" to 80L, "assi" to 80L, "नब्बे" to 90L, "nabbe" to 90L,
+        "पचपन" to 55L, "pachpan" to 55L,
+        "fifty" to 50L, "fifty five" to 55L,
+        "ಐವತ್ತೈದು" to 55L, "aivattaidu" to 55L,
         "innuru" to 200L, "yaradnoora" to 200L, "munnoora" to 300L, "munnooru" to 300L,
         "ಐನೂರು" to 500L, "ainooru" to 500L,
     )
