@@ -22,6 +22,25 @@ class VoiceBillingCommandParserTest {
         assertEquals(44_458_845L, OfflineSpeechModels.find(OfflineSpeechModels.HINDI_VOSK_ID)!!.archiveBytes)
     }
 
+    @Test fun numberWordInsideProductNameIsPreserved() {
+        val command = VoiceBillingCommandParser.parse("1 packet दो साबुन") as VoiceBillingCommand.AddItem
+        assertEquals("दो साबुन", command.name)
+    }
+
+    @Test fun voiceCorrectionKeepsRowIdentityAndRequiresPriceAgain() {
+        val original = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM).confirmPrice(12_000)
+        val bill = Bill().add(original)
+        val command = VoiceBillingCommand.AddItem("Basmati Rice", 2, MeasureUnit.KILOGRAM, "two kg Basmati Rice")
+        val corrected = replaceLineFromVoice(bill, original.lineId, command)
+        assertEquals(1, corrected.lines.size)
+        assertEquals(original.lineId, corrected.lines.single().lineId)
+        assertEquals("Basmati Rice", corrected.lines.single().name)
+        assertEquals(2L, corrected.lines.single().quantity)
+        assertNull(corrected.lines.single().unitPricePaise)
+        assertEquals(PriceStatus.PRICE_REQUIRED, corrected.lines.single().priceStatus)
+        assertNull(corrected.payablePaise)
+    }
+
     @Test fun hindiQuantityAndUnitProduceFreeTextAddCommand() {
         val command = VoiceBillingCommandParser.parse("दो किलो चीनी डालो") as VoiceBillingCommand.AddItem
 

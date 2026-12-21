@@ -68,7 +68,7 @@ object VoiceBillingCommandParser {
         listOf(quantityMatch.start to quantityMatch.end, unitMatch.start to unitMatch.end)
             .sortedByDescending { it.first }
             .forEach { (tokenStart, tokenEnd) -> name = name.replaceRange(tokenStart, tokenEnd, " ") }
-        listOf("add", "give", "put", "of", "the", "please", "item", "दालो", "डालो", "दो", "दे", "दीजिए", "देना", "की", "का", "के", "को", "ಮಾಡಿ", "ಕೊಡಿ", "ಹಾಕಿ")
+        listOf("add", "give", "put", "of", "the", "please", "item", "दालो", "डालो", "दे", "दीजिए", "देना", "की", "का", "के", "को", "ಮಾಡಿ", "ಕೊಡಿ", "ಹಾಕಿ")
             .forEach { name = name.replace(wholeWord(it), " ") }
         name = name.replace(Regex("\\s+"), " ")
             .trim { it.isWhitespace() || it in ".,;:!?\"'" }
@@ -82,7 +82,7 @@ object VoiceBillingCommandParser {
     private fun findNumberMatches(text: String): List<NumberMatch> {
         val numeric = Regex("(?<![\\p{L}])\\d+(?![\\p{L}])").findAll(text).mapNotNull { match ->
             match.value.toLongOrNull()?.takeIf { it > 0 }?.let { NumberMatch(it, match.value, match.range.first, match.range.last + 1) }
-        }
+        }.toList()
         val words = numberWords.mapNotNull { (word, number) ->
             wholeWord(word).find(text)?.let { NumberMatch(number, it.value, it.range.first, it.range.last + 1) }
         }
@@ -146,4 +146,20 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill =
         bill.restore(previous.lineId)
     }
     is VoiceBillingCommand.Clarify -> throw IllegalArgumentException(command.message)
+}
+
+
+/** Replaces a selected row only after the full replacement line has passed BillLine validation. */
+fun replaceLineFromVoice(bill: Bill, lineId: String, command: VoiceBillingCommand.AddItem): Bill {
+    val existing = bill.lines.singleOrNull { it.lineId == lineId }
+        ?: throw IllegalArgumentException("The item being corrected is no longer active.")
+    val replacement = existing.copy(
+        name = command.name,
+        originalSpokenText = command.transcript,
+        quantity = command.quantity,
+        unit = command.unit,
+        unitPricePaise = null,
+        priceStatus = com.svanamsofts.kiranichiti.billing.PriceStatus.PRICE_REQUIRED,
+    )
+    return bill.replace(replacement)
 }
