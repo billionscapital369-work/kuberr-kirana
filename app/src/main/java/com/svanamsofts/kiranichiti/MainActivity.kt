@@ -394,6 +394,13 @@ private fun BillingScreen(repository: BillingRepository) {
                                     voiceMessage = "Quantity $spokenQuantity recognized. Confirm the unit before moving to Rate."
                                     return@final
                                 }
+                                val spokenUnit = VoiceBillingCommandParser.parseUnitOnly(text)
+                                if (spokenUnit != null) {
+                                    stagedQueuedVoiceResultId = currentlyProcessingVoiceResultId
+                                    selectedUnit = spokenUnit
+                                    voiceMessage = "Unit ${spokenUnit.label} recognized. Your item name and quantity are unchanged; confirm the row before adding."
+                                    return@final
+                                }
                             }
                         }
                     }
