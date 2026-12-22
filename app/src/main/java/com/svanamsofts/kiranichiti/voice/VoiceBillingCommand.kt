@@ -22,6 +22,8 @@ sealed interface VoiceBillingCommand {
     data class SetPreviousUnit(val unit: MeasureUnit, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
     data class SetPreviousRate(val ratePaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS, val rateUnitBasis: RateUnitBasis? = null) : VoiceBillingCommand
     data class SetPreviousLineTotal(val totalPaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
+    data class SetBillDiscount(val amountPaise: Long) : VoiceBillingCommand
+    data class SetBillAdjustment(val amountPaise: Long) : VoiceBillingCommand
     data object RemovePrevious : VoiceBillingCommand
     data object RestorePrevious : VoiceBillingCommand
     data class Clarify(val message: String) : VoiceBillingCommand
@@ -64,6 +66,27 @@ object VoiceBillingCommandParser {
         return parseSingle(transcript)
     }
 
+    /** Bill-level totals require explicit bill wording; bare amounts never change a bill total. */
+    private fun parseBillTotalCommand(text: String): VoiceBillingCommand? {
+        val discount = Regex("(?i)(?:\bbill\s+discount\b|\bdiscount\s+(?:on|for)\s+(?:the\s+)?bill\b|बिल\s*(?:पर\s*)?(?:छूट|डिस्काउंट)|ಬಿಲ್\s*(?:ಮೇಲೆ\s*)?(?:ರಿಯಾಯಿತಿ|ಡಿಸ್ಕೌಂಟ್))").find(text)
+        val adjustment = Regex("(?i)(?:\bbill\s+adjustment\b|\badjustment\s+(?:on|for)\s+(?:the\s+)?bill\b|बिल\s*(?:का\s*)?समायोजन|बिल\s*एडजस्टमेंट|ಬಿಲ್\s*(?:ಹೊಂದಾಣಿಕೆ|ಅಡ್ಜಸ್ಟ್ಮೆಂಟ್))").find(text)
+        if (discount == null && adjustment == null) return null
+        if (discount != null && adjustment != null) return VoiceBillingCommand.Clarify("Say the bill discount or the bill adjustment separately; nothing changed.")
+        val marker = discount ?: requireNotNull(adjustment)
+        val amountText = text.substring(marker.range.last + 1).trim().removePrefix(":").trim()
+        val amountMatch = Regex("^[₹]?\s*(-?\d+(?:[.,]\d{1,2})?)").find(amountText)
+            ?: return VoiceBillingCommand.Clarify("I heard a bill-level change but could not identify its amount. Say the amount in rupees.")
+        val amount = runCatching {
+            java.math.BigDecimal(amountMatch.groupValues[1].replace(',', '.'))
+                .movePointRight(2).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact()
+        }.getOrNull() ?: return VoiceBillingCommand.Clarify("That bill amount is invalid. Repeat it using rupees and up to two decimal places.")
+        if (discount != null) {
+            if (amount < 0) return VoiceBillingCommand.Clarify("A bill discount cannot be negative. Say a positive discount amount.")
+            return VoiceBillingCommand.SetBillDiscount(amount)
+        }
+        return VoiceBillingCommand.SetBillAdjustment(amount)
+    }
+
     private fun splitExplicitItemClauses(transcript: String): List<String> {
         // ASR punctuation and explicit spoken connectors are the only boundaries.
         // Never guess boundaries from numbers/units: those may belong to product names.
@@ -80,6 +103,7 @@ object VoiceBillingCommandParser {
         val source = normalizeDigits(transcript).trim()
         val text = source.lowercase(Locale.ROOT)
         if (text.isBlank()) return VoiceBillingCommand.Clarify("I could not hear words. Retry or enter the item manually.")
+        parseBillTotalCommand(text)?.let { return it }
         findKannadaWeightExpression(text)?.let { return parseKannadaWeightItem(source, transcript, it) }
         val fractionalQuantity = Regex("\\d+[.,]\\d+|(?<![\\p{L}])(डेढ़|ढाई|आधा|अर्धा|ಅರ್ಧ)(?![\\p{L}])")
         if (fractionalQuantity.containsMatchIn(text) && findUnit(text) != null) {
@@ -376,7 +400,7 @@ fun resolveVoiceItemReference(
     }
 }
 
-data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String, val targetLineId: String? = null)
+data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String, val targetLineId: String? = null, val targetBillId: String? = null)
 
 /**
  * Applies a seller-confirmed unit correction. Metric scale conversions preserve
@@ -441,6 +465,24 @@ private fun resolveCorrectionRateBasis(unit: MeasureUnit, spoken: RateUnitBasis)
 }
 
 fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null): VoiceCommandPreview = when (command) {
+    is VoiceBillingCommand.SetBillDiscount -> {
+        val payable = bill.payablePaise
+        if (payable == null) VoiceCommandPreview(VoiceBillingCommand.Clarify("Confirm every item price before changing the bill discount."), "Bill discount is unavailable until every item has a confirmed price.")
+        else if (command.amountPaise > bill.subtotalPaise) VoiceCommandPreview(VoiceBillingCommand.Clarify("The bill discount cannot exceed the priced subtotal."), "Discount ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()} exceeds subtotal ₹${java.math.BigDecimal.valueOf(bill.subtotalPaise, 2).toPlainString()}. No change will be made.")
+        else {
+            val nextPayable = Math.addExact(bill.subtotalPaise - command.amountPaise, bill.adjustmentPaise)
+            VoiceCommandPreview(command, "Set bill discount from ₹${java.math.BigDecimal.valueOf(bill.discountPaise, 2).toPlainString()} to ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()}? Subtotal ₹${java.math.BigDecimal.valueOf(bill.subtotalPaise, 2).toPlainString()}; current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}; proposed payable ₹${java.math.BigDecimal.valueOf(nextPayable, 2).toPlainString()}.", targetBillId = bill.id)
+        }
+    }
+    is VoiceBillingCommand.SetBillAdjustment -> {
+        val payable = bill.payablePaise
+        if (payable == null) VoiceCommandPreview(VoiceBillingCommand.Clarify("Confirm every item price before changing the bill adjustment."), "Bill adjustment is unavailable until every item has a confirmed price.")
+        else {
+            val nextPayable = runCatching { Math.addExact(bill.subtotalPaise - bill.discountPaise, command.amountPaise) }.getOrNull()
+            if (nextPayable == null || nextPayable < 0) VoiceCommandPreview(VoiceBillingCommand.Clarify("That adjustment would make the bill total negative or overflow. No change was made."), "The proposed adjustment is invalid. Current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}.")
+            else VoiceCommandPreview(command, "Set bill adjustment from ₹${java.math.BigDecimal.valueOf(bill.adjustmentPaise, 2).toPlainString()} to ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()}? Current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}; proposed payable ₹${java.math.BigDecimal.valueOf(nextPayable, 2).toPlainString()}.", targetBillId = bill.id)
+        }
+    }
     is VoiceBillingCommand.AddItems -> VoiceCommandPreview(command, "Add all ${command.items.size} items?\\n" + command.items.joinToString("\\n") { item -> "• ${item.quantity} ${item.unit.label} ${item.name}" + (item.unitPricePaise?.let { " · rate ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: item.lineTotalPaise?.let { " · line total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()) + when (item.rateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> " /kg"; RateUnitBasis.PER_LITRE -> " /L"; else -> "" } } + "\\nEach item needs seller-confirmed pricing before checkout.")
     is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}${command.unitPricePaise?.let { " at ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: command.lineTotalPaise?.let { " for total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()}${when (command.rateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> " per kg"; RateUnitBasis.PER_LITRE -> " per litre"; else -> "" }}. Confirm the item and seller price.")
     is VoiceBillingCommand.SetPreviousQuantity -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
@@ -479,7 +521,16 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
     is VoiceBillingCommand.Clarify -> VoiceCommandPreview(command, command.message)
 }
 
-fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null, confirmedTargetLineId: String? = null): Bill = when (command) {
+fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null, confirmedTargetLineId: String? = null, confirmedTargetBillId: String? = null): Bill = when (command) {
+    is VoiceBillingCommand.SetBillDiscount -> {
+        require(confirmedTargetBillId == bill.id) { "The bill changed after the voice preview. Review the new totals before confirming." }
+        bill.applyDiscount(command.amountPaise)
+    }
+    is VoiceBillingCommand.SetBillAdjustment -> {
+        require(confirmedTargetBillId == bill.id) { "The bill changed after the voice preview. Review the new totals before confirming." }
+        require(bill.hasRequiredPrices) { "Confirm every item price before changing the bill adjustment." }
+        bill.copy(adjustmentPaise = command.amountPaise)
+    }
     is VoiceBillingCommand.AddItems -> {
         require(command.items.size in 2..5) { "A grouped voice addition must contain two to five validated items." }
         command.items.fold(bill) { current, item -> applyConfirmedVoiceCommand(current, item) }
