@@ -30,3 +30,18 @@ Use only consented local recordings or live volunteers who have explicitly conse
 ## Results record
 
 Attach a dated table containing device/build/model hashes and per-run load duration, peak RAM, CPU samples, latency, thermal observations and Kannada CER/WER plus product/quantity metrics. Mark each field `not measured` until collected. Device acceptance requires review of the raw local evidence; unit tests do not substitute for this step.
+
+
+## Repeatable cross-language device validation (KUBERR KIRANA)
+
+Use the companion `docs/VOICE_DEVICE_VALIDATION_RUNS.md` for the run sheet, scoring rules and acceptance gates. This section adds repeatability requirements; it does not replace the model-integrity and device-safety checks above.
+
+- Test the Kannada IndicConformer model and Hindi Vosk model as two explicit selections. Do not infer that one model recognizes the other's language, and do not silently fall back when a selected model fails.
+- For each recognizer, repeat the same fixed phrase list with the billing/display language set independently to Kannada, Hindi and English. This six-cell matrix verifies that UI language does not silently switch the recognizer. Verify the saved recognizer choice survives process death and relaunch.
+- Use at least three consenting speakers for each language set. Include a Vijayapura/North Karnataka Kannada speaker set and Hindi speakers including Marwari-influenced speech. Each speaker says each phrase five times in quiet conditions and five times at a normal kirana counter noise level. Keep speaker and phrase IDs; do not collect customer names, phone numbers, bill data or raw audio by default.
+- Use one utterance per capture. Kannada captures longer than the documented 10-second limit must be rejected with a clear retry message; never score a clipped partial transcript as a successful full phrase. Do not test continuous multi-utterance dictation as a supported feature.
+- Freeze the reference transcript before running recognition. A reviewer who did not see the ASR output should verify the transcript and intended item/quantity/unit. Keep ASR transcription errors separate from parser/command errors.
+- For every attempt, record the actual transcript verbatim, parser result, exact item, quantity, unit, explicit rate basis (if spoken), calculated amount when determinable, latency, and whether the seller confirmation gate behaved correctly. A blank transcript is a failed attempt, not an exclusion.
+- Run offline with Wi-Fi and mobile data disabled. If recognition fails, record the selected model and error; do not retry online or switch models silently. Manual entry must remain usable.
+
+Do not mark Kannada, Hindi/Marwari, English, or mixed-language acoustic support accepted from parser tests alone. Report each language/model pair independently. The app's current recognizers are Kannada and Hindi; English and code-switched speech are not a supported acoustic claim unless a separately approved model and device evaluation establish it.
