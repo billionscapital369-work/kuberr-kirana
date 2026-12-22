@@ -31,6 +31,9 @@ class BillingRepository(private val dao: BillingDao) {
         require(rateUnitBasis != RateUnitBasis.PER_KILOGRAM || unit == MeasureUnit.GRAM) {
             "Kilogram rate basis is only valid for gram products."
         }
+        require(rateUnitBasis != RateUnitBasis.PER_LITRE || unit == MeasureUnit.MILLILITRE) {
+            "Litre rate basis is only valid for millilitre products."
+        }
         val now = System.currentTimeMillis()
         val existing = dao.productByName(safeName)
         dao.putProduct(ProductEntity(
