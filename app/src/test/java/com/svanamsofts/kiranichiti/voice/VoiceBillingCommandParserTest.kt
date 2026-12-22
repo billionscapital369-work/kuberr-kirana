@@ -470,33 +470,51 @@ class VoiceBillingCommandParserTest {
         assertEquals(11_000L, changed.lines.single().amountPaise)
     }
 
-    @Test fun unitCorrectionResetsOnlyAnIncompatibleRateBasisAndKeepsRowPriceAndIdentity() {
+    @Test fun unitCorrectionConvertsMetricQuantityAndRateBasisWithoutChangingAmount() {
         val gramLine = BillLine(
-            name = "Rice", quantity = 500, unit = MeasureUnit.GRAM,
+            name = "Rice", quantity = 1000, unit = MeasureUnit.GRAM,
             rateUnitBasis = RateUnitBasis.PER_KILOGRAM,
         ).confirmPrice(8_000L)
         val gramBill = Bill().add(gramLine)
+        val preview = previewVoiceCommand(gramBill, VoiceBillingCommand.SetPreviousUnit(MeasureUnit.KILOGRAM))
+        assertTrue(preview.summary.contains("1000 g to 1 kg"))
         val toKilogram = applyConfirmedVoiceCommand(
             gramBill, VoiceBillingCommand.SetPreviousUnit(MeasureUnit.KILOGRAM),
+            confirmedTargetLineId = preview.targetLineId,
         ).lines.single()
         assertEquals(gramLine.lineId, toKilogram.lineId)
-        assertEquals(500L, toKilogram.quantity)
+        assertEquals(1L, toKilogram.quantity)
         assertEquals(MeasureUnit.KILOGRAM, toKilogram.unit)
         assertEquals(RateUnitBasis.PER_SELECTED_UNIT, toKilogram.rateUnitBasis)
         assertEquals(8_000L, toKilogram.unitPricePaise)
-        assertEquals(4_000_000L, toKilogram.amountPaise)
+        assertEquals(8_000L, toKilogram.amountPaise)
 
         val mlLine = BillLine(
-            name = "Oil", quantity = 500, unit = MeasureUnit.MILLILITRE,
+            name = "Oil", quantity = 1000, unit = MeasureUnit.MILLILITRE,
             rateUnitBasis = RateUnitBasis.PER_LITRE,
         ).confirmPrice(8_000L)
         val toLitre = applyConfirmedVoiceCommand(
             Bill().add(mlLine), VoiceBillingCommand.SetPreviousUnit(MeasureUnit.LITRE),
         ).lines.single()
         assertEquals(mlLine.lineId, toLitre.lineId)
+        assertEquals(1L, toLitre.quantity)
         assertEquals(RateUnitBasis.PER_SELECTED_UNIT, toLitre.rateUnitBasis)
-        assertEquals(8_000L, toLitre.unitPricePaise)
-        assertEquals(4_000_000L, toLitre.amountPaise)
+        assertEquals(8_000L, toLitre.amountPaise)
+    }
+
+    @Test fun fractionalMetricUnitCorrectionRequiresClarification() {
+        val halfKilo = BillLine(
+            name = "Rice", quantity = 500, unit = MeasureUnit.GRAM,
+            rateUnitBasis = RateUnitBasis.PER_KILOGRAM,
+        ).confirmPrice(8_000L)
+        val bill = Bill().add(halfKilo)
+        val preview = previewVoiceCommand(bill, VoiceBillingCommand.SetPreviousUnit(MeasureUnit.KILOGRAM))
+        assertTrue(preview.command is VoiceBillingCommand.Clarify)
+        assertTrue(runCatching {
+            applyConfirmedVoiceCommand(bill, VoiceBillingCommand.SetPreviousUnit(MeasureUnit.KILOGRAM))
+        }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(500L, bill.lines.single().quantity)
+        assertEquals(MeasureUnit.GRAM, bill.lines.single().unit)
     }
 
     @Test fun previousItemUnitChangeClarifiesWhenUnitIsMissing() {
