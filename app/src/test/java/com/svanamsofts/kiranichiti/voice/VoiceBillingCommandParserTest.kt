@@ -827,6 +827,22 @@ class VoiceBillingCommandParserTest {
         )
         assertEquals(
             VoiceBillingCommand.RecordBalancePayment(20_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.CASH),
+            VoiceBillingCommandParser.parse("ಎರಡು ನೂರು ರೂಪಾಯಿ ನಗದು ಬಂದಿದೆ"),
+        )
+        assertEquals(
+            VoiceBillingCommand.RecordBalancePayment(15_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.CASH),
+            VoiceBillingCommandParser.parse("डेढ़ सौ रुपये नकद मिले"),
+        )
+        assertEquals(
+            VoiceBillingCommand.RecordBalancePayment(25_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.UPI),
+            VoiceBillingCommandParser.parse("ढाई सौ रुपये UPI मिले"),
+        )
+        assertEquals(
+            VoiceBillingCommand.RecordBalancePayment(12_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.UPI),
+            VoiceBillingCommandParser.parse("ondu savira eradu nooru UPI bandide"),
+        )
+        assertEquals(
+            VoiceBillingCommand.RecordBalancePayment(20_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.CASH),
             VoiceBillingCommandParser.parse("200 रुपये नकद मिले"),
         )
         assertTrue(VoiceBillingCommandParser.parse("received 200") is VoiceBillingCommand.Clarify)
