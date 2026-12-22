@@ -388,6 +388,49 @@ class VoiceBillingCommandParserTest {
         assertEquals(third.lineId, resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, null)?.lineId)
     }
 
+    @Test fun nextThisAndThatCorrectionsParsePreviewAndApplyAgainstSelectedRows() {
+        val first = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM)
+        val selected = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
+        val third = BillLine(name = "Oil", quantity = 1, unit = MeasureUnit.LITRE)
+        val bill = Bill().add(first).add(selected).add(third)
+
+        val nextQuantity = VoiceBillingCommandParser.parse("next item quantity three")
+        assertEquals(VoiceBillingCommand.SetPreviousQuantity(3, VoiceItemReference.NEXT), nextQuantity)
+        val nextPreview = previewVoiceCommand(bill, nextQuantity, selected.lineId)
+        assertTrue(nextPreview.summary.contains("Oil"))
+        val nextUpdated = applyConfirmedVoiceCommand(bill, nextQuantity, selected.lineId)
+        assertEquals(3L, nextUpdated.lines.last().quantity)
+        assertEquals(2L, nextUpdated.lines[1].quantity)
+
+        val thisUnit = VoiceBillingCommandParser.parse("this item unit kg")
+        assertEquals(VoiceBillingCommand.SetPreviousUnit(MeasureUnit.KILOGRAM, VoiceItemReference.THIS), thisUnit)
+        val thisUpdated = applyConfirmedVoiceCommand(bill, thisUnit, selected.lineId)
+        assertEquals(MeasureUnit.KILOGRAM, thisUpdated.lines[1].unit)
+        assertEquals(selected.lineId, thisUpdated.lines[1].lineId)
+
+        val previousRate = VoiceBillingCommandParser.parse("previous item rate 55")
+        assertEquals(VoiceBillingCommand.SetPreviousRate(5_500L), previousRate)
+        val nextRate = VoiceBillingCommandParser.parse("next item rate 55")
+        assertEquals(VoiceBillingCommand.SetPreviousRate(5_500L, VoiceItemReference.NEXT), nextRate)
+        val priced = applyConfirmedVoiceCommand(bill, nextRate, selected.lineId)
+        assertEquals(5_500L, priced.lines.last().unitPricePaise)
+        assertEquals(PriceBasis.UNIT_RATE, priced.lines.last().priceBasis)
+
+        val thatTotal = VoiceBillingCommandParser.parse("that item total 110")
+        assertEquals(VoiceBillingCommand.SetPreviousLineTotal(11_000L, VoiceItemReference.THAT), thatTotal)
+        val twoRows = Bill().add(first).add(selected)
+        val thatPreview = previewVoiceCommand(twoRows, thatTotal, selected.lineId)
+        assertTrue(thatPreview.summary.contains("Rice"))
+        val totalUpdated = applyConfirmedVoiceCommand(twoRows, thatTotal, selected.lineId)
+        assertEquals(PriceBasis.LINE_TOTAL, totalUpdated.lines.first().priceBasis)
+        assertEquals(11_000L, totalUpdated.lines.first().lineTotalPaise)
+
+        val ambiguousThat = previewVoiceCommand(bill, thatTotal, selected.lineId)
+        assertTrue(ambiguousThat.command is VoiceBillingCommand.Clarify)
+        assertTrue(previewVoiceCommand(bill, nextQuantity, third.lineId).command is VoiceBillingCommand.Clarify)
+        assertTrue(previewVoiceCommand(bill, thisUnit, null).command is VoiceBillingCommand.Clarify)
+    }
+
     @Test fun selectedBillRowDefinesPreviousItemForPreviewAndConfirmedExecution() {
         val first = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM)
         val selected = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
