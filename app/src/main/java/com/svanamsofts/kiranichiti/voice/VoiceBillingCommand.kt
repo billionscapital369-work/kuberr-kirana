@@ -296,7 +296,7 @@ object VoiceBillingCommandParser {
         }
         listOf("rate", "price", "total", "amount", "ಬೆಲೆ", "ದರ", "ಒಟ್ಟು", "ರೂಪಾಯಿ", "rupees", "rupee", "ಒಂದು", "ಕೊಡಿ", "ಕೊಡು", "ಹಾಕಿ", "ಹಾಕು")
             .forEach { name = name.replace(wholeWord(it), " ") }
-        name = name.replace(Regex("\\\s+"), " ").trim { it.isWhitespace() || it in ".,;:!?\"'" }
+        name = name.replace(Regex("\\s+"), " ").trim { it.isWhitespace() || it in ".,;:!?\"'" }
         if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
         return VoiceBillingCommand.AddItem(name, expression.grams, MeasureUnit.GRAM, transcript.trim(), pricePaise, lineTotalPaise, if (rateBasisMatch != null) RateUnitBasis.PER_KILOGRAM else RateUnitBasis.PER_SELECTED_UNIT)
     }

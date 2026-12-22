@@ -53,6 +53,9 @@ import com.svanamsofts.kiranichiti.voice.OfflineSpeechModels
 import com.svanamsofts.kiranichiti.voice.OfflineSpeechRecognizerFactory
 import com.svanamsofts.kiranichiti.voice.RecognitionCaptureGuard
 import com.svanamsofts.kiranichiti.voice.BalancePaymentCaptureTargetGuard
+import com.svanamsofts.kiranichiti.voice.BoundedVoiceResultQueue
+import com.svanamsofts.kiranichiti.voice.QueuedVoiceResult
+import com.svanamsofts.kiranichiti.voice.VoiceResultOffer
 import com.svanamsofts.kiranichiti.voice.dispatchRetainedVoiceResult
 import com.svanamsofts.kiranichiti.voice.VoiceAdditionHistory
 import com.svanamsofts.kiranichiti.voice.VoiceBillingCommand
@@ -531,7 +534,7 @@ private fun BillingScreen(repository: BillingRepository) {
                 creditCollectionBill?.id == selected.id && balanceVoiceCaptureRequest == requestId },
             { captureId ->
                 captureGuard.setActiveCapture(captureId)
-                balancePaymentCaptureTarget.begin(selected.id, captureId)
+                if (captureId != null) balancePaymentCaptureTarget.begin(selected.id, captureId) else balancePaymentCaptureTarget.cancel()
             },
             { correctingLineId = null; balancePaymentCaptureTarget.cancel() })
     }
@@ -1472,6 +1475,9 @@ private fun BillingScreen(repository: BillingRepository) {
                                     is VoiceBillingCommand.AddItem -> "Voice added ${command.name} without a price"
                                     is VoiceBillingCommand.AddItems -> "Voice added ${command.items.size} reviewed items; prices are required"
                                     is VoiceBillingCommand.SetPreviousQuantity -> "Voice changed previous item quantity to ${command.quantity}"
+                                    is VoiceBillingCommand.SetPreviousUnit -> "Voice changed previous item unit to ${command.unit.label}"
+                                    is VoiceBillingCommand.SetPreviousRate -> "Voice changed previous item rate to ₹${command.ratePaise.toRupeesText()}"
+                                    is VoiceBillingCommand.SetPreviousLineTotal -> "Voice changed previous item line total to ₹${command.totalPaise.toRupeesText()}"
                                     VoiceBillingCommand.RemovePrevious -> "Voice removed previous item"
                                     VoiceBillingCommand.RestorePrevious -> "Voice restored previous item"
                                     is VoiceBillingCommand.SetBillDiscount -> "Voice set bill discount to ₹${command.amountPaise.toRupeesText()}"
