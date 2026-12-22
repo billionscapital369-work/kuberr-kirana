@@ -388,6 +388,27 @@ class VoiceBillingCommandParserTest {
         assertEquals(third.lineId, resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, null)?.lineId)
     }
 
+    @Test fun correctionConfirmationUsesExactPreviewedRowAndRejectsStaleTarget() {
+        val rice = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM)
+        val tea = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
+        val oil = BillLine(name = "Oil", quantity = 1, unit = MeasureUnit.LITRE)
+        val bill = Bill().add(rice).add(tea).add(oil)
+        val command = VoiceBillingCommandParser.parse("next item quantity three")
+        val preview = previewVoiceCommand(bill, command, tea.lineId)
+
+        assertEquals(oil.lineId, preview.targetLineId)
+        val changedSelection = applyConfirmedVoiceCommand(bill, command, rice.lineId, preview.targetLineId)
+        assertEquals(3L, changedSelection.lines.last().quantity)
+        assertEquals(1L, changedSelection.lines.first().quantity)
+
+        val billAfterTargetRemoved = bill.remove(oil.lineId)
+        val failure = runCatching {
+            applyConfirmedVoiceCommand(billAfterTargetRemoved, command, tea.lineId, preview.targetLineId)
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals(2L, billAfterTargetRemoved.lines.last().quantity)
+    }
+
     @Test fun nextThisAndThatCorrectionsParsePreviewAndApplyAgainstSelectedRows() {
         val first = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM)
         val selected = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
