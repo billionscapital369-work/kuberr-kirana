@@ -71,20 +71,20 @@ object VoiceBillingCommandParser {
     /** Balance collection requires an explicit received cue, amount, and exactly one payment mode. */
     private fun parseBalancePaymentCommand(text: String): VoiceBillingCommand? {
         val receivedCue = Regex(
-            "(?i)(?:\\\\breceived\\\\b|\\\\bcollected\\\\b|\\\\bgot\\\\b|\\\\bpayment\\\\s+(?:received|collected)\\\\b|मिले|मिला|मिली|प्राप्त|वसूल|ಬಂದಿದೆ|ಪಡೆದ|ಸ್ವೀಕರಿ|ವಸೂಲಿ|ಸಿಕ್ಕಿದೆ)",
+            "(?i)(?:\\breceived\\b|\\bcollected\\b|\\bgot\\b|\\bpayment\\s+(?:received|collected)\\b|मिले|मिला|मिली|प्राप्त|वसूल|ಬಂದಿದೆ|ಪಡೆದ|ಸ್ವೀಕರಿ|ವಸೂಲಿ|ಸಿಕ್ಕಿದೆ)",
         )
         if (!receivedCue.containsMatchIn(text)) return null
 
         val modes = buildList {
-            if (Regex("(?i)(?<![\\\\p{L}])upi(?![\\\\p{L}])").containsMatchIn(text)) add(PaymentMode.UPI)
-            if (Regex("(?i)(?<![\\\\p{L}])cash(?![\\\\p{L}])|नकद|ನಗದು").containsMatchIn(text)) add(PaymentMode.CASH)
-            if (Regex("(?i)(?<![\\\\p{L}])(?:card|other)(?![\\\\p{L}])|कार्ड|ಕಾರ್ಡ್|ಬ್ಯಾಂಕ್").containsMatchIn(text)) add(PaymentMode.OTHER)
+            if (Regex("(?i)(?<![\\p{L}])upi(?![\\p{L}])").containsMatchIn(text)) add(PaymentMode.UPI)
+            if (Regex("(?i)(?<![\\p{L}])cash(?![\\p{L}])|नकद|ನಗದು").containsMatchIn(text)) add(PaymentMode.CASH)
+            if (Regex("(?i)(?<![\\p{L}])(?:card|other)(?![\\p{L}])|कार्ड|ಕಾರ್ಡ್|ಬ್ಯಾಂಕ್").containsMatchIn(text)) add(PaymentMode.OTHER)
         }.distinct()
         if (modes.size != 1) return VoiceBillingCommand.Clarify(
             "I heard a balance payment. Say exactly one method: cash, UPI, or card/other. Nothing was recorded.",
         )
 
-        val decimalAmounts = Regex("(?<![\\\\p{L}\\\\d])(?:₹\\\\s*)?(\\\\d+[.,]\\\\d{1,2})(?![\\\\p{L}\\\\d])")
+        val decimalAmounts = Regex("(?<![\\p{L}\\d])(?:₹\\s*)?(\\d+[.,]\\d{1,2})(?![\\p{L}\\d])")
             .findAll(text).toList()
         val amountPaise = if (decimalAmounts.size == 1) {
             runCatching {
