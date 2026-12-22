@@ -87,6 +87,10 @@ abstract class BillingDao {
                 require(item.quantity > 0)
                 val amount = when (item.priceBasis) {
                     "UNIT_RATE" -> {
+                        require(item.rateUnitBasis in setOf("PER_SELECTED_UNIT", "PER_KILOGRAM"))
+                        require(item.rateUnitBasis != "PER_KILOGRAM" || item.unit == "GRAM") {
+                            "Kilogram rate basis is only valid for gram quantities"
+                        }
                         val rate = requireNotNull(item.unitPricePaise).also { require(it >= 0) }
                         if (item.unit == "GRAM" && item.rateUnitBasis == "PER_KILOGRAM")
                             java.math.BigDecimal.valueOf(item.quantity).multiply(java.math.BigDecimal.valueOf(rate))
