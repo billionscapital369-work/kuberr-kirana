@@ -160,6 +160,27 @@ class VoiceBillingCommandParserTest {
         assertEquals(11_000L, line.amountPaise)
     }
 
+    @Test fun voiceParsesOnlyExplicitPerKilogramAndPerLitreRateBases() {
+        val kg = VoiceBillingCommandParser.parse("sugar 500 gram rate 80 per kg") as VoiceBillingCommand.AddItem
+        val litre = VoiceBillingCommandParser.parse("oil 500 ml rate 80 per litre") as VoiceBillingCommand.AddItem
+        val default = VoiceBillingCommandParser.parse("oil 500 ml rate 80") as VoiceBillingCommand.AddItem
+        assertEquals("sugar", kg.name)
+        assertEquals(RateUnitBasis.PER_KILOGRAM, kg.rateUnitBasis)
+        assertEquals(4_000L, applyConfirmedVoiceCommand(Bill(), kg).lines.single().amountPaise)
+        assertEquals("oil", litre.name)
+        assertEquals(RateUnitBasis.PER_LITRE, litre.rateUnitBasis)
+        assertEquals(4_000L, applyConfirmedVoiceCommand(Bill(), litre).lines.single().amountPaise)
+        assertEquals(RateUnitBasis.PER_SELECTED_UNIT, default.rateUnitBasis)
+        assertEquals(40_000L, applyConfirmedVoiceCommand(Bill(), default).lines.single().amountPaise)
+    }
+
+    @Test fun voiceRateBasisRejectsIncompatibleUnitsAndSupportsRegionalWeightSpeech() {
+        assertTrue(VoiceBillingCommandParser.parse("sugar 500 gram rate 80 per litre") is VoiceBillingCommand.Clarify)
+        val kannada = VoiceBillingCommandParser.parse("ಅಕ್ಕಿ ಅರ್ಧ ಕಿಲೋ rate 80 per kg") as VoiceBillingCommand.AddItem
+        assertEquals(RateUnitBasis.PER_KILOGRAM, kannada.rateUnitBasis)
+        assertEquals(4_000L, applyConfirmedVoiceCommand(Bill(), kannada).lines.single().amountPaise)
+    }
+
     @Test fun indivisibleDirectTotalRemainsExactWithoutDerivingARate() {
         val command = VoiceBillingCommandParser.parse("Sugar 3 kg total 100") as VoiceBillingCommand.AddItem
         assertNull(command.unitPricePaise)
