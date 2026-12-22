@@ -108,7 +108,7 @@ class BillingDaoTest {
     @Test fun completedBillAcceptsPartialBalanceCollectionAndKeepsLedgerReconciled() = runBlocking {
         dao.saveSnapshot(
             header().copy(status = "COMPLETED", balanceDuePaise = 5_000),
-            listOf(item("line-1", "bill-1")),
+            listOf(item("line-1", "bill-1").copy(unitPricePaise = 10_000)),
             listOf(
                 PaymentEntity("cash-1", "bill-1", "CASH", 5_000, null, 10),
                 PaymentEntity("credit:bill-1", "bill-1", "CREDIT", 5_000, null, 10),
@@ -133,7 +133,7 @@ class BillingDaoTest {
     @Test fun balanceCollectionRejectsOverpaymentAndLeavesBillUntouched() = runBlocking {
         dao.saveSnapshot(
             header().copy(status = "COMPLETED", balanceDuePaise = 5_000),
-            listOf(item("line-1", "bill-1")),
+            listOf(item("line-1", "bill-1").copy(unitPricePaise = 10_000)),
             listOf(
                 PaymentEntity("cash-1", "bill-1", "CASH", 5_000, null, 10),
                 PaymentEntity("credit:bill-1", "bill-1", "CREDIT", 5_000, null, 10),
