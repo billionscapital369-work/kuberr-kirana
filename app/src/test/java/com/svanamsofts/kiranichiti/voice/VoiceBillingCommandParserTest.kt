@@ -368,7 +368,10 @@ class VoiceBillingCommandParserTest {
     @Test fun fractionalQuantitiesAskForClarificationInsteadOfBecomingWholeNumbers() {
         assertTrue(VoiceBillingCommandParser.parse("1.5 kg rice") is VoiceBillingCommand.Clarify)
         assertTrue(VoiceBillingCommandParser.parse("डेढ़ किलो चावल") is VoiceBillingCommand.Clarify)
-        assertTrue(VoiceBillingCommandParser.parse("ಅರ್ಧ ಕಿಲೋ ಅಕ್ಕಿ") is VoiceBillingCommand.Clarify)
+        val localHalfKilo = VoiceBillingCommandParser.parse("ಅರ್ಧ ಕಿಲೋ ಅಕ್ಕಿ") as VoiceBillingCommand.AddItem
+        assertEquals("ಅಕ್ಕಿ", localHalfKilo.name)
+        assertEquals(500L, localHalfKilo.quantity)
+        assertEquals(MeasureUnit.GRAM, localHalfKilo.unit)
     }
 
     @Test fun previousItemRateAndLineTotalCommandsRequireReviewAndPreserveRowIdentity() {

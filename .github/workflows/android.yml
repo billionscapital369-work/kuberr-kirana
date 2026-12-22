@@ -29,6 +29,13 @@ jobs:
         run: bash scripts/prepare-kannada-model.sh
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
+      - name: Upload unit-test reports when tests fail
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kuberr-kirana-unit-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
       - name: Run Android UI and database tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

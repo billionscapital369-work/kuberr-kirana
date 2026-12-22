@@ -131,7 +131,7 @@ object VoiceBillingCommandParser {
         // ASR punctuation and explicit spoken connectors are the only boundaries.
         // Never guess boundaries from numbers/units: those may belong to product names.
         val parts = transcript.trim()
-            .split(Regex("(?i)\\s*(?:[,;])\\s*|\\s+(?:and then|and|then|plus|और फिर|और|फिर|साथ में|ಮತ್ತು|ಆಮೇಲೆ|ಜೊತೆಗೆ|ಹಾಗೂ)\\s+"))
+            .split(Regex("(?i)\\s*(?:;|(?<!\\d),(?!\\d))\\s*|\\s+(?:and then|and|then|plus|और फिर|और|फिर|साथ में|ಮತ್ತು|ಆಮೇಲೆ|ಜೊತೆಗೆ|ಹಾಗೂ)\\s+"))
             .map { it.trim().trim(',', ';').trim() }
         if (parts.size == 1) return listOf(transcript)
         // Empty clauses and groups beyond the supported bound must fail closed.
