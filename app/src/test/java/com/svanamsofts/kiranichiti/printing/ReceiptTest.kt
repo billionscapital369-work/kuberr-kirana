@@ -27,6 +27,20 @@ class ReceiptTest {
         assertTrue(text.contains("TOTAL: ₹10.00"))
     }
 
+    @Test fun millilitreReceiptUsesAndPrintsLitreRateBasis() {
+        val bill = Bill().add(
+            BillLine(
+                name = "Oil", quantity = 125, unit = MeasureUnit.MILLILITRE,
+                rateUnitBasis = com.svanamsofts.kiranichiti.billing.RateUnitBasis.PER_LITRE,
+            ).confirmPrice(8_000),
+        )
+        val receipt = bill.toUnpaidDraftReceipt("ML-L-RATE")
+        val text = receipt.toText(48)
+        assertEquals(1_000L, receipt.items.single().amountPaise)
+        assertTrue(text.contains("@ ₹80.00/L"))
+        assertTrue(text.contains("TOTAL: ₹10.00"))
+    }
+
     @Test fun unpricedDraftCannotBecomeAShareableReceipt() {
         val bill = Bill().add(BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM))
 
