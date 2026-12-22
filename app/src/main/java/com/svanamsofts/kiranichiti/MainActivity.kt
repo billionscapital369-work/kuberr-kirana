@@ -1003,9 +1003,11 @@ private fun BillingScreen(repository: BillingRepository) {
                                         onClick = { selectedVoiceModelId = OfflineSpeechModels.HINDI_VOSK_ID },
                                         modifier = Modifier.weight(1f),
                                     ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.HINDI_VOSK_ID) "✓ हिन्दी" else "हिन्दी", maxLines = 1, softWrap = false, fontSize = 11.sp) }
-                                    TextButton(onClick = { voiceMessage = "English offline voice model is not installed. Kannada and Hindi remain available." }, modifier = Modifier.weight(1f)) {
-                                        Text("English voice", maxLines = 1, softWrap = false, fontSize = 11.sp)
-                                    }
+                                    OutlinedButton(
+                                        enabled = !voiceListening && !voicePreparing && !voiceProcessing && correctingLineId == null,
+                                        onClick = { selectedVoiceModelId = OfflineSpeechModels.ENGLISH_VOSK_ID },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.ENGLISH_VOSK_ID) "✓ English" else "English", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
@@ -1351,8 +1353,8 @@ private fun BillingScreen(repository: BillingRepository) {
                                 HorizontalDivider()
                                 Text("Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("Display language and voice model are stored independently.", style = MaterialTheme.typography.bodySmall)
-                                Text("Voice model: ${if (selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) "Kannada · experimental" else "Hindi Vosk"}")
-                                Text("English offline recognition is unavailable because no English model is installed.", style = MaterialTheme.typography.bodySmall)
+                                Text("Voice model: ${when (selectedVoiceModelId) { OfflineSpeechModels.KANNADA_INDICCONFORMER_ID -> "Kannada · experimental"; OfflineSpeechModels.ENGLISH_VOSK_ID -> "Indian English · offline"; else -> "Hindi · offline" }}")
+                                if (selectedVoiceModelId == OfflineSpeechModels.ENGLISH_VOSK_ID) Text("Compact Indian English model. Confirm recognized item names and quantities before accepting.", style = MaterialTheme.typography.bodySmall)
                                 Text(billingText(displayLanguage, "catalogue"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(billingText(displayLanguage, "no_catalogue"), style = MaterialTheme.typography.bodySmall)
                                 OutlinedTextField(
