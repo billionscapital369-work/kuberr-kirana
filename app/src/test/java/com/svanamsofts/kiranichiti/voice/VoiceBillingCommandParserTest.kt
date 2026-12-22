@@ -54,6 +54,31 @@ class VoiceBillingCommandParserTest {
         assertEquals("ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2", pack.tokensSha256)
     }
 
+    @Test fun regionalUnitPronunciationAliasesAreExactAndKeepOriginalTranscript() {
+        val cases = listOf(
+            "ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ" to MeasureUnit.KILOGRAM,
+            "ಎರಡು keji akki" to MeasureUnit.KILOGRAM,
+            "ಎರಡು ಗ್ರಾಂ ಸಕ್ಕರೆ" to MeasureUnit.GRAM,
+            "ಎರಡು gramu sakkare" to MeasureUnit.GRAM,
+            "ಒಂದು paketu tea" to MeasureUnit.PACKET,
+            "ಒಂದು litru oil" to MeasureUnit.LITRE,
+            "दो केजी चावल" to MeasureUnit.KILOGRAM,
+        )
+        cases.forEach { (spoken, expectedUnit) ->
+            val command = VoiceBillingCommandParser.parse(spoken) as VoiceBillingCommand.AddItem
+            assertEquals(expectedUnit, command.unit)
+            assertEquals(spoken, command.transcript)
+            assertTrue(command.name.isNotBlank())
+        }
+    }
+
+    @Test fun unitAliasMustBeAWholeTokenAndMustNotRewriteProductNames() {
+        assertTrue(VoiceBillingCommandParser.parse("one packet kejiwali") is VoiceBillingCommand.Clarify)
+        val product = VoiceBillingCommandParser.parse("one packet Gramophone") as VoiceBillingCommand.AddItem
+        assertEquals("Gramophone", product.name)
+        assertEquals(MeasureUnit.PACKET, product.unit)
+    }
+
     @Test fun romanKannadaReviewedTextParsesWithoutClaimingKannadaAsr() {
         val command = VoiceBillingCommandParser.parse("eradu kilo akki kodi") as VoiceBillingCommand.AddItem
 
