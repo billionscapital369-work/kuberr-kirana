@@ -204,6 +204,8 @@ class OfflineKannadaSpeechRecognizer internal constructor(
     private fun captureAudio(capture: Capture) {
         val samples = ArrayList<FloatArray>()
         var sampleCount = 0
+        var lastPartialAt = 0
+        var lastPartialText = ""
         val buffer = ShortArray(BUFFER_SAMPLES)
         var failure: Throwable? = null
         try {
@@ -212,6 +214,23 @@ class OfflineKannadaSpeechRecognizer internal constructor(
                 if (count > 0) {
                     samples += FloatArray(count) { buffer[it] / PCM_SCALE }
                     sampleCount += count
+                    // IndicConformer is an offline model. Re-decode the growing utterance
+                    // once per second so provisional words appear before Stop Listening.
+                    if (sampleCount - lastPartialAt >= SAMPLE_RATE_HZ &&
+                        sampleCount >= SAMPLE_RATE_HZ && !capture.cancelled && !capture.stopRequested
+                    ) {
+                        val snapshot = FloatArray(sampleCount)
+                        var offset = 0
+                        samples.forEach { chunk -> chunk.copyInto(snapshot, offset).also { offset += chunk.size } }
+                        val partial = requireNotNull(engine).recognize(snapshot)
+                        if (partial.isNotBlank() && partial != lastPartialText &&
+                            !capture.cancelled && !capture.stopRequested
+                        ) {
+                            lastPartialText = partial
+                            listener.onPartialTranscript(partial, capture.id)
+                        }
+                        lastPartialAt = sampleCount
+                    }
                 } else if (capture.stopRequested || capture.cancelled) {
                     break
                 } else {
