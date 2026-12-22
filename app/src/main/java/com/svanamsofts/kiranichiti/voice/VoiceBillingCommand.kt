@@ -84,6 +84,9 @@ object VoiceBillingCommandParser {
             "I heard a balance payment. Say exactly one method: cash, UPI, or card/other. Nothing was recorded.",
         )
 
+        if (Regex("(?<![\\p{L}])-\\s*(?:₹\\s*)?\\d").containsMatchIn(text)) {
+            return VoiceBillingCommand.Clarify("A received amount must be positive. Repeat the actual amount; nothing was recorded.")
+        }
         // Accept plain rupees, paise decimals, and Indian comma grouping without
         // accidentally treating "1,000" as one rupee plus a discarded zero.
         val numericAmounts = Regex("(?<![\\p{L}\\d])(?:₹\\s*)?(\\d{1,3}(?:,\\d{2,3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)(?![\\p{L}\\d])")
