@@ -21,6 +21,17 @@ class SpokenNumberNormalizerTest {
         assertEquals(108L, SpokenNumberNormalizer.parse("एक सौ आठ"))
     }
 
+    @Test fun parsesKannadaHundredsThousandsAndCommonFractionalHundreds() {
+        assertEquals(200L, SpokenNumberNormalizer.parse("ಎರಡು ನೂರು"))
+        assertEquals(300L, SpokenNumberNormalizer.parse("ಮೂರು ನೂರು"))
+        assertEquals(1_200L, SpokenNumberNormalizer.parse("ಒಂದು ಸಾವಿರ ಎರಡು ನೂರು"))
+        assertEquals(1_240L, SpokenNumberNormalizer.parse("ondu savira eradu noora nalavattu"))
+        assertEquals(150L, SpokenNumberNormalizer.parse("ಒಂದೂವರೆ ನೂರು"))
+        assertEquals(150L, SpokenNumberNormalizer.parse("डेढ़ सौ"))
+        assertEquals(250L, SpokenNumberNormalizer.parse("ढाई सौ"))
+        assertEquals(222L, SpokenNumberNormalizer.parse("ಎರಡು ನೂರು ಇಪ್ಪತ್ತೆರಡು"))
+    }
+
     @Test fun rejectsAmbiguousOrUnknownNumberPhrases() {
         assertNull(SpokenNumberNormalizer.parse("do packet"))
         assertNull(SpokenNumberNormalizer.parse("maybe twenty"))
