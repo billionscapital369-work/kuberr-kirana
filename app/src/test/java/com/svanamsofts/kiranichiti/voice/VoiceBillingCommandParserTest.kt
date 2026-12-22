@@ -5,6 +5,7 @@ import com.svanamsofts.kiranichiti.billing.BillLine
 import com.svanamsofts.kiranichiti.billing.MeasureUnit
 import com.svanamsofts.kiranichiti.billing.PriceStatus
 import com.svanamsofts.kiranichiti.billing.PriceBasis
+import com.svanamsofts.kiranichiti.billing.RateUnitBasis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
