@@ -317,6 +317,15 @@ private fun BillingScreen(repository: BillingRepository) {
     finalHandler.value = final@{ text, captureId ->
         voiceTranscript = text
         when (val command = VoiceBillingCommandParser.parse(text)) {
+                is VoiceBillingCommand.SetBillDiscount, is VoiceBillingCommand.SetBillAdjustment -> {
+                    voicePreview = previewVoiceCommand(bill, command, selectedBillLineId)
+                    captureGuard.invalidate()
+                    voiceSession.cancelListening()
+                    voiceListening = false
+                    voiceProcessing = false
+                    voiceMessage = "Review the proposed bill-level total change before confirming."
+                    return@final
+                }
                 is VoiceBillingCommand.AddItems -> {
                     voicePreview = previewVoiceCommand(bill, command, selectedBillLineId)
                     captureGuard.invalidate()
@@ -1271,7 +1280,7 @@ private fun BillingScreen(repository: BillingRepository) {
                         voiceMessage = preview.summary
                         voicePreview = null
                     } else {
-                        runCatching { applyConfirmedVoiceCommand(bill, preview.command, selectedBillLineId, preview.targetLineId) }
+                        runCatching { applyConfirmedVoiceCommand(bill, preview.command, selectedBillLineId, preview.targetLineId, preview.targetBillId) }
                             .onSuccess { updated ->
                                 bill = updated
                                 voicePreview = null
@@ -1281,6 +1290,8 @@ private fun BillingScreen(repository: BillingRepository) {
                                     is VoiceBillingCommand.SetPreviousQuantity -> "Voice changed previous item quantity to ${command.quantity}"
                                     VoiceBillingCommand.RemovePrevious -> "Voice removed previous item"
                                     VoiceBillingCommand.RestorePrevious -> "Voice restored previous item"
+                                    is VoiceBillingCommand.SetBillDiscount -> "Voice set bill discount to ₹${command.amountPaise.toRupeesText()}"
+                                    is VoiceBillingCommand.SetBillAdjustment -> "Voice set bill adjustment to ₹${command.amountPaise.toSignedRupeesText()}"
                                     is VoiceBillingCommand.Clarify -> command.message
                                 }
                                 scope.launch {
