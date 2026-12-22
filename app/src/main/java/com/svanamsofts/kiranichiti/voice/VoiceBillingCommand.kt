@@ -3,6 +3,7 @@ package com.svanamsofts.kiranichiti.voice
 import com.svanamsofts.kiranichiti.billing.Bill
 import com.svanamsofts.kiranichiti.billing.BillLine
 import com.svanamsofts.kiranichiti.billing.MeasureUnit
+import com.svanamsofts.kiranichiti.billing.PaymentMode
 import com.svanamsofts.kiranichiti.billing.PriceBasis
 import com.svanamsofts.kiranichiti.billing.RateUnitBasis
 import java.util.Locale
@@ -24,6 +25,7 @@ sealed interface VoiceBillingCommand {
     data class SetPreviousLineTotal(val totalPaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
     data class SetBillDiscount(val amountPaise: Long) : VoiceBillingCommand
     data class SetBillAdjustment(val amountPaise: Long) : VoiceBillingCommand
+    data class RecordBalancePayment(val amountPaise: Long, val mode: PaymentMode) : VoiceBillingCommand
     data object RemovePrevious : VoiceBillingCommand
     data object RestorePrevious : VoiceBillingCommand
     data class Clarify(val message: String) : VoiceBillingCommand
@@ -66,6 +68,39 @@ object VoiceBillingCommandParser {
         return parseSingle(transcript)
     }
 
+    /** Balance collection requires an explicit received cue, amount, and exactly one payment mode. */
+    private fun parseBalancePaymentCommand(text: String): VoiceBillingCommand? {
+        val receivedCue = Regex(
+            "(?i)(?:\\\\breceived\\\\b|\\\\bcollected\\\\b|\\\\bgot\\\\b|\\\\bpayment\\\\s+(?:received|collected)\\\\b|मिले|मिला|मिली|प्राप्त|वसूल|ಬಂದಿದೆ|ಪಡೆದ|ಸ್ವೀಕರಿ|ವಸೂಲಿ|ಸಿಕ್ಕಿದೆ)",
+        )
+        if (!receivedCue.containsMatchIn(text)) return null
+
+        val modes = buildList {
+            if (Regex("(?i)(?<![\\\\p{L}])upi(?![\\\\p{L}])").containsMatchIn(text)) add(PaymentMode.UPI)
+            if (Regex("(?i)(?<![\\\\p{L}])cash(?![\\\\p{L}])|नकद|ನಗದು").containsMatchIn(text)) add(PaymentMode.CASH)
+            if (Regex("(?i)(?<![\\\\p{L}])(?:card|other)(?![\\\\p{L}])|कार्ड|ಕಾರ್ಡ್|ಬ್ಯಾಂಕ್").containsMatchIn(text)) add(PaymentMode.OTHER)
+        }.distinct()
+        if (modes.size != 1) return VoiceBillingCommand.Clarify(
+            "I heard a balance payment. Say exactly one method: cash, UPI, or card/other. Nothing was recorded.",
+        )
+
+        val decimalAmounts = Regex("(?<![\\\\p{L}\\\\d])(?:₹\\\\s*)?(\\\\d+[.,]\\\\d{1,2})(?![\\\\p{L}\\\\d])")
+            .findAll(text).toList()
+        val amountPaise = if (decimalAmounts.size == 1) {
+            runCatching {
+                java.math.BigDecimal(decimalAmounts.single().groupValues[1].replace(',', '.'))
+                    .movePointRight(2).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact()
+            }.getOrNull()
+        } else if (decimalAmounts.isEmpty()) {
+            val numbers = findNumberMatches(text)
+            if (numbers.size != 1) null else runCatching { Math.multiplyExact(numbers.single().value, 100L) }.getOrNull()
+        } else null
+        if (amountPaise == null || amountPaise <= 0L) return VoiceBillingCommand.Clarify(
+            "I heard a balance payment but could not identify one positive amount. Say the amount in rupees. Nothing was recorded.",
+        )
+        return VoiceBillingCommand.RecordBalancePayment(amountPaise, modes.single())
+    }
+
     /** Bill-level totals require explicit bill wording; bare amounts never change a bill total. */
     private fun parseBillTotalCommand(text: String): VoiceBillingCommand? {
         val discount = Regex("(?i)(?:\\bbill\\s+discount\\b|\\bdiscount\\s+(?:on|for)\\s+(?:the\\s+)?bill\\b|बिल\\s*(?:पर\\s*)?(?:छूट|डिस्काउंट)|ಬಿಲ್\\s*(?:ಮೇಲೆ\\s*)?(?:ರಿಯಾಯಿತಿ|ಡಿಸ್ಕೌಂಟ್))").find(text)
@@ -103,6 +138,7 @@ object VoiceBillingCommandParser {
         val source = normalizeDigits(transcript).trim()
         val text = source.lowercase(Locale.ROOT)
         if (text.isBlank()) return VoiceBillingCommand.Clarify("I could not hear words. Retry or enter the item manually.")
+        parseBalancePaymentCommand(text)?.let { return it }
         parseBillTotalCommand(text)?.let { return it }
         findKannadaWeightExpression(text)?.let { return parseKannadaWeightItem(source, transcript, it) }
         val fractionalQuantity = Regex("\\d+[.,]\\d+|(?<![\\p{L}])(डेढ़|ढाई|आधा|अर्धा|ಅರ್ಧ)(?![\\p{L}])")
@@ -470,6 +506,7 @@ private fun resolveCorrectionRateBasis(unit: MeasureUnit, spoken: RateUnitBasis)
 }
 
 fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null): VoiceCommandPreview = when (command) {
+    is VoiceBillingCommand.RecordBalancePayment -> VoiceCommandPreview(command, "Receive ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()} by ${command.mode.name} against the selected completed bill. Confirm in the balance dialog.")
     is VoiceBillingCommand.SetBillDiscount -> {
         val payable = bill.payablePaise
         if (payable == null) VoiceCommandPreview(VoiceBillingCommand.Clarify("Confirm every item price before changing the bill discount."), "Bill discount is unavailable until every item has a confirmed price.")
@@ -528,6 +565,7 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
 }
 
 fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null, confirmedTargetLineId: String? = null, confirmedTargetBillId: String? = null): Bill = when (command) {
+    is VoiceBillingCommand.RecordBalancePayment -> throw IllegalArgumentException("Balance payments must be confirmed in the selected completed bill's balance dialog.")
     is VoiceBillingCommand.SetBillDiscount -> {
         require(confirmedTargetBillId == billVoicePreviewToken(bill)) { "The bill changed after the voice preview. Review the new totals before confirming." }
         bill.applyDiscount(command.amountPaise)
