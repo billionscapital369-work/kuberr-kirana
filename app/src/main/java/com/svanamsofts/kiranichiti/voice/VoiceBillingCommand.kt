@@ -126,6 +126,7 @@ object VoiceBillingCommandParser {
         val amount = findMarkedAmount(text)
         if (amount?.paise == null && amount != null) return VoiceBillingCommand.Clarify("I heard a rate or total but could not confidently identify its amount. Enter the amount in the Rate cell.")
         val rateBasisMatch = findExplicitRateBasis(text)
+        if (amount?.isTotal == true && rateBasisMatch != null) return VoiceBillingCommand.Clarify("A line total and a per-unit rate basis are different. Say only the line total, or say a rate with its basis.")
         val rateUnitBasis = rateBasisMatch?.let { match ->
             when {
                 match.basis == RateUnitBasis.PER_KILOGRAM && unitMatch.unit == MeasureUnit.GRAM -> match.basis
@@ -166,7 +167,7 @@ object VoiceBillingCommandParser {
     /** Only explicit spoken basis phrases alter the default unit-rate interpretation. */
     private fun findExplicitRateBasis(text: String): RateBasisMatch? {
         val phrases = listOf(
-            RateUnitBasis.PER_KILOGRAM to listOf("per\\s+kilograms?", "per\\s+kilos?", "per\\s+kg", "प्रति\\s*किलो", "ಪ್ರತಿ\\s*ಕೆಜಿ", "ಪ್ರತಿ\\s*ಕಿಲೋ"),
+            RateUnitBasis.PER_KILOGRAM to listOf("per\\s+kilograms?", "per\\s+kilos?", "per\\s+kilo", "per\\s+kg", "प्रति\\s*किलो(?:ग्राम)?", "ಪ್ರತಿ\\s*ಕೆಜಿ", "ಪ್ರತಿ\\s*ಕಿಲೋ(?:ಗ್ರಾಂ)?"),
             RateUnitBasis.PER_LITRE to listOf("per\\s+litres?", "per\\s+liters?", "per\\s+l", "प्रति\\s*लीटर", "ಪ್ರತಿ\\s*ಲೀಟರ್", "ಪ್ರತಿ\\s*ಲಿಟರ್"),
         )
         val matches = phrases.flatMap { (basis, patterns) ->
@@ -210,6 +211,7 @@ object VoiceBillingCommandParser {
         val normalized = source.lowercase(Locale.ROOT)
         val amount = findMarkedAmount(normalized)
         val rateBasisMatch = findExplicitRateBasis(normalized)
+        if (amount?.isTotal == true && rateBasisMatch != null) return VoiceBillingCommand.Clarify("A line total and a per-unit rate basis are different. Say only the line total, or say a rate with its basis.")
         if (rateBasisMatch != null && rateBasisMatch.basis != RateUnitBasis.PER_KILOGRAM) return VoiceBillingCommand.Clarify("The spoken rate basis does not match this weight quantity. Use per-kilogram for grams.")
         if (amount?.paise == null && amount != null) {
             return VoiceBillingCommand.Clarify("I heard a rate or total but could not confidently identify its amount. Enter the amount in the Rate cell.")
