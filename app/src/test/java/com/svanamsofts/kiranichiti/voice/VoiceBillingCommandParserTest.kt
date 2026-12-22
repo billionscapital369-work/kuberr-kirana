@@ -332,4 +332,26 @@ class VoiceBillingCommandParserTest {
         assertTrue(preview.command is VoiceBillingCommand.Clarify)
         assertTrue(preview.summary.contains("no active previous item"))
     }
+
+    @Test fun previousItemUnitChangeIsExplicitAndPreservesConfirmedRateAndIdentity() {
+        val command = VoiceBillingCommandParser.parse("change previous item unit to packet")
+        assertEquals(VoiceBillingCommand.SetPreviousUnit(MeasureUnit.PACKET), command)
+
+        val original = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.KILOGRAM).confirmPrice(5_500L)
+        val bill = Bill().add(original)
+        val preview = previewVoiceCommand(bill, command)
+        assertTrue(preview.summary.contains("Tea"))
+        assertTrue(preview.summary.contains("kg"))
+        assertTrue(preview.summary.contains("packet"))
+
+        val changed = applyConfirmedVoiceCommand(bill, command)
+        assertEquals(original.lineId, changed.lines.single().lineId)
+        assertEquals(MeasureUnit.PACKET, changed.lines.single().unit)
+        assertEquals(5_500L, changed.lines.single().unitPricePaise)
+        assertEquals(11_000L, changed.lines.single().amountPaise)
+    }
+
+    @Test fun previousItemUnitChangeClarifiesWhenUnitIsMissing() {
+        assertTrue(VoiceBillingCommandParser.parse("change previous item unit") is VoiceBillingCommand.Clarify)
+    }
 }
