@@ -100,7 +100,12 @@ fun Receipt.toText(columns: Int): String {
                 require(item.rateUnitBasis != RateUnitBasis.PER_KILOGRAM || item.unit == MeasureUnit.GRAM) {
                     "Kilogram rate basis is only valid for gram quantities."
                 }
-                val expected = if (item.unit == MeasureUnit.GRAM && item.rateUnitBasis == RateUnitBasis.PER_KILOGRAM)
+                require(item.rateUnitBasis != RateUnitBasis.PER_LITRE || item.unit == MeasureUnit.MILLILITRE) {
+                    "Litre rate basis is only valid for millilitre quantities."
+                }
+                val scaledRate = (item.unit == MeasureUnit.GRAM && item.rateUnitBasis == RateUnitBasis.PER_KILOGRAM) ||
+                    (item.unit == MeasureUnit.MILLILITRE && item.rateUnitBasis == RateUnitBasis.PER_LITRE)
+                val expected = if (scaledRate)
                     BigDecimal.valueOf(item.quantity).multiply(BigDecimal.valueOf(unitPrice))
                         .divide(BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
                 else Math.multiplyExact(item.quantity, unitPrice)
@@ -125,7 +130,7 @@ fun Receipt.toText(columns: Int): String {
         content += wrap(item.name, columns)
         val amount = item.amountPaise?.formatRupees() ?: "PRICE REQUIRED"
         val priceLabel = when (item.priceBasis) {
-            PriceBasis.UNIT_RATE -> "@ ${item.unitPricePaise?.formatRupees() ?: "--"}${if (item.rateUnitBasis == RateUnitBasis.PER_KILOGRAM) "/kg" else "/${item.unitLabel}"}"
+            PriceBasis.UNIT_RATE -> "@ ${item.unitPricePaise?.formatRupees() ?: "--"}${when (item.rateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> "/kg"; RateUnitBasis.PER_LITRE -> "/L"; else -> "/${item.unitLabel}" }}"
             PriceBasis.LINE_TOTAL -> "line total"
         }
         content += wrap("${item.quantity} ${item.unitLabel}  $priceLabel  $amount", columns)
