@@ -4,6 +4,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BillTest {
+    @Test fun kilogramRateConvertsGramQuantitiesWithoutChangingPaisePrecision() {
+        fun amount(grams: Long) = BillLine(
+            name = "Sugar", quantity = grams, unit = MeasureUnit.GRAM,
+            rateUnitBasis = RateUnitBasis.PER_KILOGRAM,
+        ).confirmPrice(8_000).amountPaise
+        assertEquals(4_000L, amount(500))
+        assertEquals(1_000L, amount(125))
+        assertEquals(12_000L, amount(1_500))
+        assertEquals(800L, amount(100))
+    }
+
+    @Test fun perGramRateRetainsLegacyQuantityTimesRateBehavior() {
+        val line = BillLine(
+            name = "Spice", quantity = 125, unit = MeasureUnit.GRAM,
+            rateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT,
+        ).confirmPrice(80)
+        assertEquals(10_000L, line.amountPaise)
+    }
+
+    @Test fun directLineTotalIsNeverRecalculatedFromKilogramRateBasis() {
+        val line = BillLine(
+            name = "Sugar", quantity = 125, unit = MeasureUnit.GRAM,
+            rateUnitBasis = RateUnitBasis.PER_KILOGRAM,
+        ).confirmLineTotal(999)
+        assertEquals(999L, line.amountPaise)
+        assertNull(line.unitPricePaise)
+    }
+
     @Test fun dozenUnitUsesSellerConfirmedRate() {
         val line = BillLine(name = "Soap", quantity = 2, unit = MeasureUnit.DOZEN).confirmPrice(1200)
         assertEquals(2400L, line.amountPaise)
