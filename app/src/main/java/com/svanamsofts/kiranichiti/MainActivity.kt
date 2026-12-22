@@ -134,6 +134,7 @@ private fun BillingScreen(repository: BillingRepository) {
     var catalogueNotice by remember { mutableStateOf<String?>(null) }
     var voiceTranscript by remember { mutableStateOf("") }
     var voicePreview by remember { mutableStateOf<com.svanamsofts.kiranichiti.voice.VoiceCommandPreview?>(null) }
+    var recognizedItemCommand by remember { mutableStateOf<VoiceBillingCommand.AddItem?>(null) }
     var voiceListening by remember { mutableStateOf(false) }
     var voicePreparing by remember { mutableStateOf(false) }
     var voiceProcessing by remember { mutableStateOf(false) }
@@ -286,6 +287,7 @@ private fun BillingScreen(repository: BillingRepository) {
                 bill = updated
                 if (voiceDraftActive) voiceAdditionHistory.record(line.lineId)
                 pendingProductConfirmation = false
+                recognizedItemCommand = null
                 voiceDraftActive = false
                 draftSpokenText = null
                 draftLineTotalPaise = null
@@ -325,6 +327,7 @@ private fun BillingScreen(repository: BillingRepository) {
                         stagedQueuedVoiceResultId = currentlyProcessingVoiceResultId
                         pendingProductConfirmation = true
                         voiceDraftActive = true
+                        recognizedItemCommand = command
                         draftSpokenText = command.transcript
                         draftLineTotalPaise = command.lineTotalPaise
                         lineTotalConfirmed = false
@@ -644,7 +647,13 @@ private fun BillingScreen(repository: BillingRepository) {
                             Box(Modifier.weight(1f)) {
                                 OutlinedTextField(
                                     value = itemName,
-                                    onValueChange = { itemName = it; catalogueSuggestionsOpen = it.isNotBlank() },
+                                    onValueChange = { corrected ->
+                                        itemName = corrected
+                                        recognizedItemCommand = recognizedItemCommand?.let { parsed ->
+                                            runCatching { com.svanamsofts.kiranichiti.voice.correctRecognizedItemName(parsed, corrected) }.getOrNull()
+                                        }
+                                        catalogueSuggestionsOpen = corrected.isNotBlank()
+                                    },
                                     placeholder = { Text("Item ${bill.lines.size + 1}", maxLines = 1) },
                                     modifier = Modifier.fillMaxWidth().border(if (activeCell == "item") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(itemFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "item" },
                                     singleLine = true,
@@ -921,6 +930,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                                 finalHandler.value(voiceTranscript, activeQueuedVoiceResult.captureId)
                                             } else when (val command = VoiceBillingCommandParser.parse(voiceTranscript)) {
                                                 is VoiceBillingCommand.AddItem -> {
+                                                    recognizedItemCommand = command
                                                     itemName = command.name
                                                     quantity = command.quantity.toString()
                                                     selectedUnit = command.unit
