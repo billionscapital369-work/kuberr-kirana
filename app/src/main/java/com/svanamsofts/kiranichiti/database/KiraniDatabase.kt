@@ -86,7 +86,13 @@ abstract class BillingDao {
             val subtotal = activeItems.fold(0L) { total, item ->
                 require(item.quantity > 0)
                 val amount = when (item.priceBasis) {
-                    "UNIT_RATE" -> Math.multiplyExact(item.quantity, requireNotNull(item.unitPricePaise).also { require(it >= 0) })
+                    "UNIT_RATE" -> {
+                        val rate = requireNotNull(item.unitPricePaise).also { require(it >= 0) }
+                        if (item.unit == "GRAM" && item.rateUnitBasis == "PER_KILOGRAM")
+                            java.math.BigDecimal.valueOf(item.quantity).multiply(java.math.BigDecimal.valueOf(rate))
+                                .divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
+                        else Math.multiplyExact(item.quantity, rate)
+                    }
                     "LINE_TOTAL" -> requireNotNull(item.lineTotalPaise).also { require(it >= 0) }
                     else -> error("Unknown price basis: ${item.priceBasis}")
                 }
@@ -120,7 +126,7 @@ abstract class BillingDao {
     }
 }
 
-@Database(entities = [BillEntity::class, BillItemEntity::class, PaymentEntity::class, BillHistoryEntity::class, ProductEntity::class], version = 3, exportSchema = true)
+@Database(entities = [BillEntity::class, BillItemEntity::class, PaymentEntity::class, BillHistoryEntity::class, ProductEntity::class], version = 4, exportSchema = true)
 abstract class KiraniDatabase : RoomDatabase() {
     abstract fun billingDao(): BillingDao
 }
@@ -136,5 +142,13 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE bill_items ADD COLUMN lineTotalPaise INTEGER")
         db.execSQL("ALTER TABLE bill_items ADD COLUMN priceBasis TEXT NOT NULL DEFAULT 'UNIT_RATE'")
+    }
+}
+
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE bill_items ADD COLUMN rateUnitBasis TEXT NOT NULL DEFAULT 'PER_SELECTED_UNIT'")
+        db.execSQL("ALTER TABLE products ADD COLUMN defaultRateBasis TEXT NOT NULL DEFAULT 'PER_SELECTED_UNIT'")
     }
 }
