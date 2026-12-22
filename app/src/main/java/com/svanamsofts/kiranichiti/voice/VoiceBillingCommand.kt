@@ -73,8 +73,8 @@ object VoiceBillingCommandParser {
         if (discount == null && adjustment == null) return null
         if (discount != null && adjustment != null) return VoiceBillingCommand.Clarify("Say the bill discount or the bill adjustment separately; nothing changed.")
         val marker = discount ?: requireNotNull(adjustment)
-        val amountText = text.substring(marker.range.last + 1).trim().removePrefix(":").trim()
-        val amountMatch = Regex("^[₹]?\\s*(-?\\d+(?:[.,]\\d{1,2})?)").find(amountText)
+        val amountText = text.substring(marker.range.last + 1).trim().removePrefix(":").trim().trimEnd('.', ',', ';')
+        val amountMatch = Regex("^[₹]?\\s*(-?\\d+(?:[.,]\\d{1,2})?)$").find(amountText)
             ?: return VoiceBillingCommand.Clarify("I heard a bill-level change but could not identify its amount. Say the amount in rupees.")
         val amount = runCatching {
             java.math.BigDecimal(amountMatch.groupValues[1].replace(',', '.'))
