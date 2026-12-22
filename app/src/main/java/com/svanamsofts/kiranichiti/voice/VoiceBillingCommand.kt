@@ -63,8 +63,12 @@ object VoiceBillingCommandParser {
     }
 
     private fun splitExplicitItemClauses(transcript: String): List<String> {
-        val parts = transcript.trim().split(Regex("(?i)\\s+(?:and|और|ಹಾಗೂ)\\s+"))
-            .map(String::trim).filter(String::isNotEmpty)
+        // ASR punctuation and explicit spoken connectors are the only boundaries.
+        // Never guess boundaries from numbers/units: those may belong to product names.
+        val parts = transcript.trim()
+            .split(Regex("(?i)\\s*(?:[,;])\\s*|\\s+(?:and then|and|then|plus|और फिर|और|फिर|साथ में|ಮತ್ತು|ಆಮೇಲೆ|ಜೊತೆಗೆ|ಹಾಗೂ)\\s+"))
+            .map { it.trim().trim(',', ';').trim() }
+            .filter(String::isNotEmpty)
         return if (parts.size in 2..5) parts else listOf(transcript)
     }
 
