@@ -15,10 +15,10 @@ sealed interface VoiceBillingCommand {
         val unitPricePaise: Long? = null,
         val lineTotalPaise: Long? = null,
     ) : VoiceBillingCommand
-    data class SetPreviousQuantity(val quantity: Long) : VoiceBillingCommand
-    data class SetPreviousUnit(val unit: MeasureUnit) : VoiceBillingCommand
-    data class SetPreviousRate(val ratePaise: Long) : VoiceBillingCommand
-    data class SetPreviousLineTotal(val totalPaise: Long) : VoiceBillingCommand
+    data class SetPreviousQuantity(val quantity: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
+    data class SetPreviousUnit(val unit: MeasureUnit, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
+    data class SetPreviousRate(val ratePaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
+    data class SetPreviousLineTotal(val totalPaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
     data object RemovePrevious : VoiceBillingCommand
     data object RestorePrevious : VoiceBillingCommand
     data class Clarify(val message: String) : VoiceBillingCommand
@@ -58,35 +58,36 @@ object VoiceBillingCommandParser {
             return VoiceBillingCommand.Clarify("Fractional quantities are not supported yet. Edit the item manually or enter a whole quantity.")
         }
 
-        val previous = listOf("previous", "last", "hindina", "pichhle", "pichhli", "pichhla", "ಹಿಂದಿನ", "पिछले", "पिछली", "पिछला")
-        val refersToPrevious = previous.any { text.contains(it) }
+        val itemReference = parseVoiceItemReference(text)
+        val refersToPrevious = itemReference == VoiceItemReference.PREVIOUS
+        val refersToItem = itemReference != null
         val hasRemove = listOf("remove", "delete", "हटाओ", "हटा दो", "ತೆಗೆದು", "ತೆಗೆದುಹಾಕು").any(text::contains)
         val hasRestore = listOf("restore", "bring back", "वापस लाओ", "वापस जोड़ो", "ಮರಳಿ", "ಮತ್ತೆ ಸೇರಿಸು").any(text::contains)
         if (refersToPrevious && hasRemove) return VoiceBillingCommand.RemovePrevious
         if (refersToPrevious && hasRestore) return VoiceBillingCommand.RestorePrevious
 
-        if (refersToPrevious && listOf("unit", "measure", "इकाई", "ಘಟಕ", "ಮಾಪನ").any(text::contains)) {
+        if (refersToItem && listOf("unit", "measure", "इकाई", "ಘಟಕ", "ಮಾಪನ").any(text::contains)) {
             val unit = findUnit(text)?.unit
-                ?: return VoiceBillingCommand.Clarify("Which unit should I use for the previous item?")
-            return VoiceBillingCommand.SetPreviousUnit(unit)
+                ?: return VoiceBillingCommand.Clarify("Which unit should I use for the referenced item?")
+            return VoiceBillingCommand.SetPreviousUnit(unit, requireNotNull(itemReference))
         }
 
-        if (refersToPrevious && listOf("rate", "price", "total", "amount", "दर", "ಬೆಲೆ", "ದರ", "ಒಟ್ಟು", "कुल").any(text::contains)) {
+        if (refersToItem && listOf("rate", "price", "total", "amount", "दर", "ಬೆಲೆ", "ದರ", "ಒಟ್ಟು", "कुल").any(text::contains)) {
             val amount = findMarkedAmount(text)
-                ?: return VoiceBillingCommand.Clarify("What amount should I set for the previous item?")
+                ?: return VoiceBillingCommand.Clarify("What amount should I set for the referenced item?")
             val paise = amount.paise
-                ?: return VoiceBillingCommand.Clarify("I could not identify that amount. Please repeat the previous item's rate or total.")
-            return if (amount.isTotal) VoiceBillingCommand.SetPreviousLineTotal(paise)
-            else VoiceBillingCommand.SetPreviousRate(paise)
+                ?: return VoiceBillingCommand.Clarify("I could not identify that amount. Please repeat the referenced item's rate or total.")
+            return if (amount.isTotal) VoiceBillingCommand.SetPreviousLineTotal(paise, requireNotNull(itemReference))
+            else VoiceBillingCommand.SetPreviousRate(paise, requireNotNull(itemReference))
         }
 
-        val changeQuantity = refersToPrevious && listOf("quantity", "qty", "to ", "change", "set", "बदल", "मात्रा", "ಪ್ರಮಾಣ", "ಸಂಖ್ಯೆ").any(text::contains)
+        val changeQuantity = refersToItem && listOf("quantity", "qty", "to ", "change", "set", "बदल", "मात्रा", "ಪ್ರಮಾಣ", "ಸಂಖ್ಯೆ").any(text::contains)
         if (changeQuantity) {
             val number = findFirstNumber(text)
-                ?: return VoiceBillingCommand.Clarify("What quantity should I set for the previous item?")
-            return VoiceBillingCommand.SetPreviousQuantity(number.value)
+                ?: return VoiceBillingCommand.Clarify("What quantity should I set for the referenced item?")
+            return VoiceBillingCommand.SetPreviousQuantity(number.value, requireNotNull(itemReference))
         }
-        if (refersToPrevious) return VoiceBillingCommand.Clarify("Please say whether to change, remove, or restore the previous item.")
+        if (refersToItem) return VoiceBillingCommand.Clarify("Please say whether to change, remove, or restore the referenced item.")
 
         val unitMatch = findUnit(text)
             ?: return VoiceBillingCommand.Clarify("Which unit should I use? Say a unit such as kg, packet, litre, or piece.")
@@ -244,16 +245,16 @@ data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: St
 
 fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null): VoiceCommandPreview = when (command) {
     is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}${command.unitPricePaise?.let { " at ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: command.lineTotalPaise?.let { " for total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()}. Confirm the item and seller price.")
-    is VoiceBillingCommand.SetPreviousQuantity -> resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId)?.let {
+    is VoiceBillingCommand.SetPreviousQuantity -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
         VoiceCommandPreview(command, "Change ${it.name} from ${it.quantity} to ${command.quantity} ${it.unit.label}?")
-    } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
-    is VoiceBillingCommand.SetPreviousUnit -> resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId)?.let {
+    } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no unambiguous referenced item to change."), "There is no active previous item to change.")
+    is VoiceBillingCommand.SetPreviousUnit -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
         VoiceCommandPreview(command, "Change ${it.name} unit from ${it.unit.label} to ${command.unit.label}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
-    is VoiceBillingCommand.SetPreviousRate -> resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId)?.let {
+    is VoiceBillingCommand.SetPreviousRate -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
         VoiceCommandPreview(command, "Set ${it.name} rate to ₹${java.math.BigDecimal.valueOf(command.ratePaise, 2).toPlainString()} per ${it.unit.label}?")
-    } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to price."), "There is no active previous item to price.")
-    is VoiceBillingCommand.SetPreviousLineTotal -> resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId)?.let {
+    } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no unambiguous referenced item to price."), "There is no active previous item to price.")
+    is VoiceBillingCommand.SetPreviousLineTotal -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
         VoiceCommandPreview(command, "Set ${it.name} line total to ₹${java.math.BigDecimal.valueOf(command.totalPaise, 2).toPlainString()}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to price."), "There is no active previous item to price.")
     VoiceBillingCommand.RemovePrevious -> bill.lines.lastOrNull()?.let {
@@ -275,19 +276,19 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selecte
             } },
     )
     is VoiceBillingCommand.SetPreviousQuantity -> {
-        val previous = resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
+        val previous = resolveVoiceItemReference(bill, command.reference, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous referenced item relative to the selected row.")
         bill.replace(previous.copy(quantity = command.quantity))
     }
     is VoiceBillingCommand.SetPreviousUnit -> {
-        val previous = resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
+        val previous = resolveVoiceItemReference(bill, command.reference, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
         bill.replace(previous.copy(unit = command.unit))
     }
     is VoiceBillingCommand.SetPreviousRate -> {
-        val previous = resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
+        val previous = resolveVoiceItemReference(bill, command.reference, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
         bill.replace(previous.confirmPrice(command.ratePaise))
     }
     is VoiceBillingCommand.SetPreviousLineTotal -> {
-        val previous = resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item to price relative to the selected row.")
+        val previous = resolveVoiceItemReference(bill, command.reference, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous referenced item to price relative to the selected row.")
         bill.replace(previous.confirmLineTotal(command.totalPaise))
     }
     VoiceBillingCommand.RemovePrevious -> {
