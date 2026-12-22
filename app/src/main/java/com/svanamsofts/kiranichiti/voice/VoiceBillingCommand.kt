@@ -15,6 +15,7 @@ sealed interface VoiceBillingCommand {
         val unitPricePaise: Long? = null,
         val lineTotalPaise: Long? = null,
     ) : VoiceBillingCommand
+    data class AddItems(val items: List<AddItem>) : VoiceBillingCommand
     data class SetPreviousQuantity(val quantity: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
     data class SetPreviousUnit(val unit: MeasureUnit, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
     data class SetPreviousRate(val ratePaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
@@ -50,6 +51,24 @@ object VoiceBillingCommandParser {
     ).sortedByDescending { word -> word.words.maxOf(String::length) }
 
     fun parse(transcript: String): VoiceBillingCommand {
+        val clauses = splitExplicitItemClauses(transcript)
+        if (clauses.size > 1) {
+            val parsed = clauses.map { parseSingle(it) }
+            if (parsed.all { it is VoiceBillingCommand.AddItem }) {
+                return VoiceBillingCommand.AddItems(parsed.map { it as VoiceBillingCommand.AddItem })
+            }
+            return VoiceBillingCommand.Clarify("I could not verify every item in that sentence. Please say each item separately; nothing was added.")
+        }
+        return parseSingle(transcript)
+    }
+
+    private fun splitExplicitItemClauses(transcript: String): List<String> {
+        val parts = transcript.trim().split(Regex("(?i)\\s+(?:and|और|ಹಾಗೂ)\\s+"))
+            .map(String::trim).filter(String::isNotEmpty)
+        return if (parts.size in 2..5) parts else listOf(transcript)
+    }
+
+    private fun parseSingle(transcript: String): VoiceBillingCommand {
         val source = normalizeDigits(transcript).trim()
         val text = source.lowercase(Locale.ROOT)
         if (text.isBlank()) return VoiceBillingCommand.Clarify("I could not hear words. Retry or enter the item manually.")
@@ -244,6 +263,7 @@ fun resolveVoiceItemReference(
 data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String, val targetLineId: String? = null)
 
 fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null): VoiceCommandPreview = when (command) {
+    is VoiceBillingCommand.AddItems -> VoiceCommandPreview(command, "Add all ${command.items.size} items?\\n" + command.items.joinToString("\\n") { "• ${it.quantity} ${it.unit.label} ${it.name}" } + "\\nEach item needs seller-confirmed pricing before checkout.")
     is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}${command.unitPricePaise?.let { " at ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: command.lineTotalPaise?.let { " for total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()}. Confirm the item and seller price.")
     is VoiceBillingCommand.SetPreviousQuantity -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
         VoiceCommandPreview(command, "Change ${it.name} from ${it.quantity} to ${command.quantity} ${it.unit.label}?", it.lineId)
@@ -267,6 +287,10 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
 }
 
 fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null, confirmedTargetLineId: String? = null): Bill = when (command) {
+    is VoiceBillingCommand.AddItems -> {
+        require(command.items.size in 2..5) { "A grouped voice addition must contain two to five validated items." }
+        command.items.fold(bill) { current, item -> applyConfirmedVoiceCommand(current, item) }
+    }
     is VoiceBillingCommand.AddItem -> bill.add(
         BillLine(name = command.name, originalSpokenText = command.transcript, quantity = command.quantity, unit = command.unit)
             .let { line -> when {
