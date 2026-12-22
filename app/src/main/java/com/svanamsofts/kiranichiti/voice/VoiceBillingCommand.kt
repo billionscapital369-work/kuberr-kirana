@@ -224,6 +224,16 @@ object VoiceBillingCommandParser {
 }
 
 
+/**
+ * Applies a seller's item-name correction to a recognized draft without reparsing
+ * or changing its verified quantity, unit, explicit price basis, or raw transcript.
+ */
+fun correctRecognizedItemName(command: VoiceBillingCommand.AddItem, correctedName: String): VoiceBillingCommand.AddItem {
+    require(correctedName.isNotBlank()) { "Enter the corrected item name." }
+    require(correctedName.trim().length <= 120) { "Item name is too long." }
+    return command.copy(name = correctedName.trim())
+}
+
 /** Relative speech references are resolved only against an explicit bill-row cursor. */
 enum class VoiceItemReference { PREVIOUS, NEXT, THIS, THAT }
 
