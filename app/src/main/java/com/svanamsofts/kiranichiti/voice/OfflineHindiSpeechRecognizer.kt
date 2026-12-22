@@ -263,6 +263,12 @@ object OfflineSpeechRecognizerFactory {
                 }
                 OfflineHindiSpeechRecognizer(context, listener)
             }
+            OfflineSpeechBackend.ENGLISH_VOSK -> {
+                check(requireNotNull(OfflineSpeechModels.find(modelId)).availableOffline) {
+                    "The selected Indian English speech model is not installed offline."
+                }
+                OfflineEnglishSpeechRecognizer(context, listener)
+            }
             OfflineSpeechBackend.KANNADA_SHERPA -> {
                 val appContext = context.applicationContext
                 val spec = kannadaModelPack ?: KannadaIndicConformerArtifact.modelPack(
