@@ -795,4 +795,28 @@ class VoiceBillingCommandParserTest {
         assertEquals(2L, changedAfterPreview.lines.single().quantity)
     }
 
+    @Test fun balanceCollectionVoiceRequiresOneAmountAndOneExplicitReceivedMode() {
+        assertEquals(
+            VoiceBillingCommand.RecordBalancePayment(20_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.UPI),
+            VoiceBillingCommandParser.parse("received 200 rupees by UPI"),
+        )
+        assertEquals(
+            VoiceBillingCommand.RecordBalancePayment(12_500L, com.svanamsofts.kiranichiti.billing.PaymentMode.CASH),
+            VoiceBillingCommandParser.parse("₹125.00 cash received"),
+        )
+        assertEquals(
+            VoiceBillingCommand.RecordBalancePayment(20_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.UPI),
+            VoiceBillingCommandParser.parse("200 ರೂಪಾಯಿ UPI ಮೂಲಕ ಬಂದಿದೆ"),
+        )
+        assertEquals(
+            VoiceBillingCommand.RecordBalancePayment(20_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.CASH),
+            VoiceBillingCommandParser.parse("200 रुपये नकद मिले"),
+        )
+        assertTrue(VoiceBillingCommandParser.parse("received 200") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("received cash") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("received 200 cash by UPI") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("received 0 cash") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("received 200 cash and 300 UPI") is VoiceBillingCommand.Clarify)
+    }
+
 }
