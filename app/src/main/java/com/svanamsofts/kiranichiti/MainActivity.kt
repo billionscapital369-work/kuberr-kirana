@@ -43,6 +43,7 @@ import com.svanamsofts.kiranichiti.licensing.InstallationIdentity
 import com.svanamsofts.kiranichiti.licensing.LicenseClockGuard
 import com.svanamsofts.kiranichiti.licensing.LicenseVerification
 import com.svanamsofts.kiranichiti.licensing.OfflineLicenseVerifier
+import com.svanamsofts.kiranichiti.licensing.OfflineLicensePublicKey
 import com.svanamsofts.kiranichiti.database.BillingRepository
 import com.svanamsofts.kiranichiti.database.DatabaseProvider
 import com.svanamsofts.kiranichiti.database.SavedBill

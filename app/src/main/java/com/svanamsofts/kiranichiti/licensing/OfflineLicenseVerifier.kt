@@ -4,16 +4,17 @@ import org.bouncycastle.math.ec.rfc8032.Ed25519
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 
+private const val LICENSE_DAY_MILLIS = 24L * 60L * 60L * 1000L
+
 enum class LicenseTerm(val wireValue: String, val durationMillis: Long?) {
-    TRIAL_7_DAYS("TRIAL_7_DAYS", 7L * DAY),
-    DAYS_30("DAYS_30", 30L * DAY),
-    DAYS_90("DAYS_90", 90L * DAY),
-    DAYS_180("DAYS_180", 180L * DAY),
-    DAYS_365("DAYS_365", 365L * DAY),
+    TRIAL_7_DAYS("TRIAL_7_DAYS", 7L * LICENSE_DAY_MILLIS),
+    DAYS_30("DAYS_30", 30L * LICENSE_DAY_MILLIS),
+    DAYS_90("DAYS_90", 90L * LICENSE_DAY_MILLIS),
+    DAYS_180("DAYS_180", 180L * LICENSE_DAY_MILLIS),
+    DAYS_365("DAYS_365", 365L * LICENSE_DAY_MILLIS),
     LIFETIME("LIFETIME", null);
 
     companion object {
-        private const val DAY = 24L * 60L * 60L * 1000L
         fun fromWireValue(value: String): LicenseTerm? = entries.firstOrNull { it.wireValue == value }
     }
 }
