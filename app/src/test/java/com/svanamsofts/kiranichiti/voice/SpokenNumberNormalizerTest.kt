@@ -5,6 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SpokenNumberNormalizerTest {
+    @Test fun kannadaHundredsAreTokenizedWithCombiningMarks() {
+        assertEquals(200L, SpokenNumberNormalizer.parse("ಎರಡು ನೂರು"))
+        assertEquals(200L, SpokenNumberNormalizer.findMatches("ಎರಡು ನೂರು ರೂಪಾಯಿ ನಗದು ಬಂದಿದೆ").single().value)
+    }
+
     @Test fun parsesRequestedRomanKannadaExamples() {
         assertEquals(110L, SpokenNumberNormalizer.parse("noora hattu"))
         assertEquals(340L, SpokenNumberNormalizer.parse("munnoora nalavatthu"))

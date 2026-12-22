@@ -43,7 +43,7 @@ fun Bill.toReceipt(
     timestamp: Long? = null,
     shopName: String = "KUBERR KIRANA",
 ): Receipt {
-    require(lines.isNotEmpty()) { "Add an item before creating a receipt." }
+    require(lines.isNotEmpty()) { "Add an item before creating the receipt." }
     val totalPaise = requireReceiptTotalPaise()
     return Receipt(
         shopName = shopName,

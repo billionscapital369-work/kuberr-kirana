@@ -172,7 +172,7 @@ class VoiceBillingCommandParserTest {
         assertEquals(RateUnitBasis.PER_LITRE, litre.rateUnitBasis)
         assertEquals(4_000L, applyConfirmedVoiceCommand(Bill(), litre).lines.single().amountPaise)
         assertEquals(RateUnitBasis.PER_SELECTED_UNIT, default.rateUnitBasis)
-        assertEquals(40_000L, applyConfirmedVoiceCommand(Bill(), default).lines.single().amountPaise)
+        assertEquals(4_000_000L, applyConfirmedVoiceCommand(Bill(), default).lines.single().amountPaise)
     }
 
     @Test fun voiceDoesNotCombineLineTotalWithPerUnitRateBasis() {

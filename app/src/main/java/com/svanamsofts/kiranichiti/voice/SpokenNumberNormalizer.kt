@@ -80,7 +80,7 @@ object SpokenNumberNormalizer {
         "ನಾನೂರು" to 400L, "naalku noora" to 400L,
     )
 
-    private val tokenPattern = Regex("(?<![\\p{L}])(?:\\d+|[\\p{L}]+)(?![\\p{L}])")
+    private val tokenPattern = Regex("(?<![\\p{L}\\p{M}])(?:\\d+|[\\p{L}\\p{M}]+)(?![\\p{L}\\p{M}])")
 
     fun parse(phrase: String): Long? {
         val words = phrase.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter(String::isNotBlank)
