@@ -1062,36 +1062,6 @@ private fun BillingScreen(repository: BillingRepository) {
                                         color = MaterialTheme.colorScheme.secondary,
                                     )
                                 }
-                                if (activeQueuedVoiceResult != null) {
-                                                queuedVoiceResults.replaceActiveTranscript(activeQueuedVoiceResult.captureId, voiceTranscript)
-                                                finalHandler.value(voiceTranscript, activeQueuedVoiceResult.captureId)
-                                            } else when (val command = VoiceBillingCommandParser.parse(voiceTranscript)) {
-                                                is VoiceBillingCommand.AddItem -> {
-                                                    recognizedItemCommand = command
-                                                    itemName = command.name
-                                                    quantity = command.quantity.toString()
-                                                    selectedUnit = command.unit
-                                                    priceText = command.unitPricePaise?.toRupeesText() ?: ""
-                                                    pendingProductConfirmation = true
-                                                    voiceDraftActive = true
-                                                    draftSpokenText = command.transcript
-                                                    draftLineTotalPaise = command.lineTotalPaise
-                                                    lineTotalConfirmed = false
-                                                    voiceMessage = "Recognized ${command.name}. Accept or reject it in the item row."
-                                                }
-                                                is VoiceBillingCommand.Clarify -> if (activeCell == "item" && isLikelyProductOnly(voiceTranscript)) {
-                                                    itemName = voiceTranscript.trim()
-                                                    pendingProductConfirmation = true
-                                                    voiceDraftActive = true
-                                                    draftSpokenText = voiceTranscript
-                                                    voiceMessage = "Recognized ${voiceTranscript.trim()}. Accept it in the item row, then enter quantity and unit."
-                                                } else voicePreview = previewVoiceCommand(bill, command, selectedBillLineId)
-                                                else -> voicePreview = previewVoiceCommand(bill, command)
-                                            }
-                                        },
-                                        enabled = voiceTranscript.isNotBlank(),
-                                        modifier = Modifier.weight(1f),
-                                    ) { Text(billingText(displayLanguage, "use_transcript"), maxLines = 1, softWrap = false, fontSize = 12.sp) }
                                     if (activeQueuedVoiceResult != null) {
                                         TextButton(onClick = { rejectQueuedResultHandler.value() }) {
                                             Text("Reject result", maxLines = 1, softWrap = false, fontSize = 12.sp)
