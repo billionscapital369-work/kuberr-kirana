@@ -73,11 +73,11 @@ class VoiceBillingCommandParserTest {
     }
 
     @Test fun unitAliasMustBeAWholeTokenAndMustNotRewriteProductNames() {
-        val product = VoiceBillingCommandParser.parse("one packet kejiwali") as VoiceBillingCommand.AddItem
-        assertEquals("kejiwali", product.name)
-        val product = VoiceBillingCommandParser.parse("one packet Gramophone") as VoiceBillingCommand.AddItem
-        assertEquals("Gramophone", product.name)
-        assertEquals(MeasureUnit.PACKET, product.unit)
+        val kejiwali = VoiceBillingCommandParser.parse("one packet kejiwali") as VoiceBillingCommand.AddItem
+        assertEquals("kejiwali", kejiwali.name)
+        val gramophone = VoiceBillingCommandParser.parse("one packet Gramophone") as VoiceBillingCommand.AddItem
+        assertEquals("Gramophone", gramophone.name)
+        assertEquals(MeasureUnit.PACKET, gramophone.unit)
     }
 
     @Test fun romanKannadaReviewedTextParsesWithoutClaimingKannadaAsr() {
