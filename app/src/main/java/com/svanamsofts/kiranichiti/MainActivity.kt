@@ -133,6 +133,7 @@ private fun BillingScreen(repository: BillingRepository) {
     var creditCollectionBusy by remember { mutableStateOf(false) }
     var creditCollectionVoiceSummary by remember { mutableStateOf<String?>(null) }
     var pendingBalanceVoicePermissionBillId by remember { mutableStateOf<String?>(null) }
+    var balanceVoiceCaptureRequest by remember { mutableIntStateOf(0) }
     var catalogueName by remember { mutableStateOf("") }
     var catalogueRate by remember { mutableStateOf("") }
     var catalogueSearch by remember { mutableStateOf("") }
@@ -208,6 +209,7 @@ private fun BillingScreen(repository: BillingRepository) {
     }
     val cancelBalancePaymentVoiceCapture: () -> Unit = {
         balancePaymentCaptureTarget.cancel()
+        balanceVoiceCaptureRequest += 1
         pendingBalanceVoicePermissionBillId = null
         captureGuard.invalidate()
         runCatching { voiceSession.cancelListening() }
@@ -496,6 +498,7 @@ private fun BillingScreen(repository: BillingRepository) {
             if (event == Lifecycle.Event.ON_STOP && (voiceListening || voicePreparing || voiceProcessing || correctingLineId != null)) {
                 captureGuard.invalidate()
                 balancePaymentCaptureTarget.cancel()
+                balanceVoiceCaptureRequest += 1
                 pendingBalanceVoicePermissionBillId = null
                 correctingLineId = null
                 voiceSession.cancelListening()
@@ -517,12 +520,15 @@ private fun BillingScreen(repository: BillingRepository) {
         else { correctingLineId = null; captureGuard.invalidate(); voiceMessage = microphonePermissionDeniedMessage() }
     }
     val startBalancePaymentVoiceCapture: (com.svanamsofts.kiranichiti.database.BillEntity) -> Unit = { selected ->
+        balanceVoiceCaptureRequest += 1
+        val requestId = balanceVoiceCaptureRequest
         voiceMessage = null
         voiceTranscript = ""
         creditCollectionVoiceSummary = null
         balancePaymentCaptureTarget.cancel()
         startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
-            { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false && creditCollectionBill?.id == selected.id },
+            { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false &&
+                creditCollectionBill?.id == selected.id && balanceVoiceCaptureRequest == requestId },
             { captureId ->
                 captureGuard.setActiveCapture(captureId)
                 balancePaymentCaptureTarget.begin(selected.id, captureId)
