@@ -90,12 +90,12 @@ fun Receipt.toText(columns: Int): String {
     require(discountPaise >= 0 && discountPaise <= subtotalPaise) { "Receipt discount is invalid." }
     val itemSubtotal = items.fold(0L) { subtotal, item ->
         val lineAmount = item.amountPaise
-            ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating a receipt.")
+            ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating the receipt.")
         require(item.quantity > 0 && lineAmount >= 0) { "Receipt price is invalid for ${item.name}." }
         when (item.priceBasis) {
             PriceBasis.UNIT_RATE -> {
                 val unitPrice = item.unitPricePaise
-                    ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating a receipt.")
+                    ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating the receipt.")
                 require(unitPrice >= 0) { "Receipt unit rate is invalid for ${item.name}." }
                 require(item.rateUnitBasis != RateUnitBasis.PER_KILOGRAM || item.unit == MeasureUnit.GRAM) {
                     "Kilogram rate basis is only valid for gram quantities."
