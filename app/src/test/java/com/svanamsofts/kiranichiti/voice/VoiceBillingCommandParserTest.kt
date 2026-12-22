@@ -80,6 +80,26 @@ class VoiceBillingCommandParserTest {
         assertEquals(MeasureUnit.PACKET, gramophone.unit)
     }
 
+    @Test fun correctingRecognizedItemNamePreservesVerifiedQuantityUnitPriceAndRawTranscript() {
+        val rateCommand = VoiceBillingCommandParser.parse("two kg sugarr rate fifty five") as VoiceBillingCommand.AddItem
+        val correctedRate = correctRecognizedItemName(rateCommand, "Sugar")
+        assertEquals("Sugar", correctedRate.name)
+        assertEquals(2L, correctedRate.quantity)
+        assertEquals(MeasureUnit.KILOGRAM, correctedRate.unit)
+        assertEquals(5_500L, correctedRate.unitPricePaise)
+        assertNull(correctedRate.lineTotalPaise)
+        assertEquals(rateCommand.transcript, correctedRate.transcript)
+
+        val totalCommand = VoiceBillingCommandParser.parse("two kg sugr total 110") as VoiceBillingCommand.AddItem
+        val correctedTotal = correctRecognizedItemName(totalCommand, "Sugar")
+        assertEquals(2L, correctedTotal.quantity)
+        assertEquals(MeasureUnit.KILOGRAM, correctedTotal.unit)
+        assertNull(correctedTotal.unitPricePaise)
+        assertEquals(11_000L, correctedTotal.lineTotalPaise)
+        assertEquals(totalCommand.transcript, correctedTotal.transcript)
+        assertTrue(runCatching { correctRecognizedItemName(totalCommand, "  ") }.isFailure)
+    }
+
     @Test fun romanKannadaReviewedTextParsesWithoutClaimingKannadaAsr() {
         val command = VoiceBillingCommandParser.parse("eradu kilo akki kodi") as VoiceBillingCommand.AddItem
 
