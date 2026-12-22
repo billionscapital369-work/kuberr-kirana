@@ -354,4 +354,37 @@ class VoiceBillingCommandParserTest {
     @Test fun previousItemUnitChangeClarifiesWhenUnitIsMissing() {
         assertTrue(VoiceBillingCommandParser.parse("change previous item unit") is VoiceBillingCommand.Clarify)
     }
+
+    @Test fun relativeItemReferencesRecognizeNorthKarnatakaKannadaHindiAndEnglish() {
+        assertEquals(VoiceItemReference.PREVIOUS, parseVoiceItemReference("hindina item"))
+        assertEquals(VoiceItemReference.PREVIOUS, parseVoiceItemReference("ಹಿಂದಿನ item"))
+        assertEquals(VoiceItemReference.NEXT, parseVoiceItemReference("mundina item"))
+        assertEquals(VoiceItemReference.NEXT, parseVoiceItemReference("ಮುಂದಿನ item"))
+        assertEquals(VoiceItemReference.THIS, parseVoiceItemReference("idu item"))
+        assertEquals(VoiceItemReference.THIS, parseVoiceItemReference("ಈ item"))
+        assertEquals(VoiceItemReference.THAT, parseVoiceItemReference("adu item"))
+        assertEquals(VoiceItemReference.THAT, parseVoiceItemReference("ಆ item"))
+        assertEquals(VoiceItemReference.THAT, parseVoiceItemReference("that item"))
+        assertNull(parseVoiceItemReference("this previous item"))
+        assertNull(parseVoiceItemReference("ordinary item"))
+    }
+
+    @Test fun relativeItemReferencesResolveOnlyWhenBillCursorMakesTargetUnambiguous() {
+        val first = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM)
+        val second = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
+        val third = BillLine(name = "Oil", quantity = 1, unit = MeasureUnit.LITRE)
+        val bill = Bill().add(first).add(second).add(third)
+
+        assertEquals(second.lineId, resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, third.lineId)?.lineId)
+        assertEquals(third.lineId, resolveVoiceItemReference(bill, VoiceItemReference.NEXT, second.lineId)?.lineId)
+        assertEquals(second.lineId, resolveVoiceItemReference(bill, VoiceItemReference.THIS, second.lineId)?.lineId)
+        assertNull(resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, first.lineId))
+        assertNull(resolveVoiceItemReference(bill, VoiceItemReference.NEXT, third.lineId))
+        assertNull(resolveVoiceItemReference(bill, VoiceItemReference.THIS, null))
+        assertNull(resolveVoiceItemReference(bill, VoiceItemReference.THAT, second.lineId))
+
+        val twoLineBill = Bill().add(first).add(second)
+        assertEquals(first.lineId, resolveVoiceItemReference(twoLineBill, VoiceItemReference.THAT, second.lineId)?.lineId)
+        assertEquals(third.lineId, resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, null)?.lineId)
+    }
 }
