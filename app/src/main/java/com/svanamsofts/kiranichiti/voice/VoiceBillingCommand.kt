@@ -41,11 +41,11 @@ object VoiceBillingCommandParser {
     )
 
     private val units = listOf(
-        UnitWord(MeasureUnit.KILOGRAM, listOf("kilograms", "kilogram", "kilos", "kilo", "kgs", "kg", "किलो", "किलोग्राम", "ಕಿಲೋ", "ಕಿಲೋಗ್ರಾಂ")),
-        UnitWord(MeasureUnit.GRAM, listOf("grams", "gram", "g", "ग्राम", "ಗ್ರಾಂ")),
-        UnitWord(MeasureUnit.PACKET, listOf("packets", "packet", "पैकेट", "पैकेटों", "ಪ್ಯಾಕೆಟ್", "ಪ್ಯಾಕೆಟ್ಟು")),
-        UnitWord(MeasureUnit.LITRE, listOf("litres", "liters", "litre", "liter", "l", "लीटर", "ಲಿಟರ್", "ಲೀಟರ್")),
-        UnitWord(MeasureUnit.MILLILITRE, listOf("millilitres", "milliliters", "millilitre", "milliliter", "ml", "मिलीलीटर", "ಮಿಲಿಲೀಟರ್")),
+        UnitWord(MeasureUnit.KILOGRAM, listOf("kilograms", "kilogram", "kilos", "kilo", "kgs", "kg", "केजी", "किलो", "किलोग्राम", "ಕಿಲೋ", "ಕಿಲೋಗ್ರಾಂ", "ಕೆಜಿ", "ಕೆ.ಜಿ.", "keji", "kilu")),
+        UnitWord(MeasureUnit.GRAM, listOf("grams", "gram", "g", "ग्राम", "ಗ್ರಾಂ", "ಗ್ರಾಮ್", "gramu")),
+        UnitWord(MeasureUnit.PACKET, listOf("packets", "packet", "पैकेट", "पैकेटों", "ಪ್ಯಾಕೆಟ್", "ಪ್ಯಾಕೆಟ್ಟು", "ಪ್ಯಾಕೆಟ್‌ಗಳು", "paketu")),
+        UnitWord(MeasureUnit.LITRE, listOf("litres", "liters", "litre", "liter", "l", "लीटर", "ಲೀಟರ್", "ಲಿಟರ್", "ಲೀಟರು", "litru")),
+        UnitWord(MeasureUnit.MILLILITRE, listOf("millilitres", "milliliters", "millilitre", "milliliter", "ml", "मिलीलीटर", "ಮಿಲಿಲೀಟರ್", "ಮಿಲಿಲೀಟರ್‌", "milliliteru")),
         UnitWord(MeasureUnit.PIECE, listOf("pieces", "piece", "pc", "नग", "ಪೀಸ್")),
         UnitWord(MeasureUnit.DOZEN, listOf("dozens", "dozen", "दर्जन", "ಡಜನ್")),
     ).sortedByDescending { word -> word.words.maxOf(String::length) }
