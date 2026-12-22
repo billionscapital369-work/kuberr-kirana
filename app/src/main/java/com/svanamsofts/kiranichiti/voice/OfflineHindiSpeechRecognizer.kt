@@ -12,6 +12,7 @@ import java.io.FileOutputStream
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 
 /** On-device Hindi ASR. It has no network code or online fallback. */
 class OfflineHindiSpeechRecognizer(context: Context, private val listener: OfflineSpeechRecognizer.Listener) : OfflineSpeechRecognizer {
@@ -31,6 +32,11 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
         val installed = installedModelDirectory()
         val archiveAvailable = runCatching { appContext.assets.open(MODEL_ASSET).use { true } }.getOrDefault(false)
         installed?.let(::isCompleteModelDirectory) == true || archiveAvailable
+    }
+
+    /** Do not start a replacement capture while Vosk still owns the previous session. */
+    override suspend fun awaitIdle() {
+        while (activeCaptureId != null || speechService != null) delay(IDLE_POLL_MS)
     }
 
     override suspend fun prepare() = withContext(Dispatchers.IO) {
@@ -116,16 +122,31 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
         synchronized(resourceLock) { if (activeCaptureId == id) activeCaptureId = null }
     }
 
-    /** Stop and deliver the final transcript. The AudioRecord is released immediately. */
+    /**
+     * Stop the Vosk stream and let its synchronous final callback run before releasing
+     * model resources. If the backend supplies no final callback, end this capture
+     * explicitly so the next recording cannot wait forever or reuse a stale result.
+     */
     override fun stopListening() {
         val service = speechService ?: return
+        val captureId = activeCaptureId
+        var stopFailure: Throwable? = null
         try {
             service.stop()
+        } catch (error: Throwable) {
+            stopFailure = error
         } finally {
-            service.shutdown()
-            speechService = null
-            releaseModelResources()
+            runCatching { service.shutdown() }
+            if (speechService === service) speechService = null
         }
+
+        if (captureId != null && isActiveCapture(captureId) && markFinalCallback(captureId)) {
+            clearActiveCapture(captureId)
+            val message = if (stopFailure == null) VoiceCaptureMessages.NO_CLEAR_SPEECH
+                else VoiceCaptureMessages.RECOGNITION_FAILED
+            listener.onRecognitionError(message, captureId)
+        }
+        releaseModelResources()
     }
 
     /** Used for lifecycle interruption: stop without accepting a partial command. */
@@ -147,10 +168,12 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
     }
 
     private fun releaseModelResources() {
-        recognizer?.close()
-        recognizer = null
-        model?.close()
-        model = null
+        synchronized(resourceLock) {
+            recognizer?.close()
+            recognizer = null
+            model?.close()
+            model = null
+        }
     }
 
     private fun releaseCapture(cancel: Boolean) {
@@ -220,6 +243,7 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
         private const val MODEL_ASSET = "vosk-model-small-hi-0.22.zip"
         private const val MODEL_DIRECTORY = "vosk-model-small-hi-0.22"
         private const val SAMPLE_RATE_HZ = 16_000
+        private const val IDLE_POLL_MS = 10L
     }
 }
 
