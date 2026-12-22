@@ -15,6 +15,23 @@ class BillTest {
         assertEquals(800L, amount(100))
     }
 
+    @Test fun litreRateConvertsMillilitreQuantitiesAndRoundsToPaise() {
+        fun amount(ml: Long) = BillLine(
+            name = "Oil", quantity = ml, unit = MeasureUnit.MILLILITRE,
+            rateUnitBasis = RateUnitBasis.PER_LITRE,
+        ).confirmPrice(8_000).amountPaise
+        assertEquals(4_000L, amount(500))
+        assertEquals(1_000L, amount(125))
+        assertEquals(12_000L, amount(1_500))
+        assertEquals(800L, amount(100))
+    }
+
+    @Test fun litreRateBasisIsRejectedForNonMillilitreUnits() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BillLine(name = "Oil", quantity = 1, unit = MeasureUnit.LITRE, rateUnitBasis = RateUnitBasis.PER_LITRE)
+        }
+    }
+
     @Test fun perGramRateRetainsLegacyQuantityTimesRateBehavior() {
         val line = BillLine(
             name = "Spice", quantity = 125, unit = MeasureUnit.GRAM,
