@@ -37,6 +37,15 @@ object SpokenNumberNormalizer {
         "ಎಂಟು" to 8L, "entu" to 8L,
         "ಒಂಬತ್ತು" to 9L, "ombattu" to 9L,
         "ಹತ್ತು" to 10L, "hattu" to 10L,
+        "ಹನ್ನೊಂದು" to 11L, "hannondu" to 11L,
+        "ಹನ್ನೆರಡು" to 12L, "hanneradu" to 12L,
+        "ಹದಿಮೂರು" to 13L, "hadimooru" to 13L,
+        "ಹದಿನಾಲ್ಕು" to 14L, "hadinaalku" to 14L,
+        "ಹದಿನೈದು" to 15L, "hadinaidu" to 15L,
+        "ಹದಿನಾರು" to 16L, "hadinaaru" to 16L,
+        "ಹದಿನೇಳು" to 17L, "hadinelu" to 17L,
+        "ಹದಿನೆಂಟು" to 18L, "hadinentu" to 18L,
+        "ಹತ್ತೊಂಬತ್ತು" to 19L, "hattombattu" to 19L,
     )
 
     private val direct = mapOf(
@@ -55,11 +64,14 @@ object SpokenNumberNormalizer {
         "fifty" to 50L, "fifty five" to 55L,
         "ಐವತ್ತೈದು" to 55L, "aivattaidu" to 55L,
         "innuru" to 200L, "yaradnoora" to 200L, "munnoora" to 300L, "munnooru" to 300L,
+        "ಒಂದೂವರೆ ನೂರು" to 150L, "ondovare nooru" to 150L,
+        "डेढ़ सौ" to 150L, "dedh sau" to 150L,
+        "ढाई सौ" to 250L, "dhai sau" to 250L,
         "ಐನೂರು" to 500L, "ainooru" to 500L,
     )
 
     private val hundreds = mapOf(
-        "sau" to 100L, "सौ" to 100L, "nooru" to 100L, "noora" to 100L,
+        "sau" to 100L, "सौ" to 100L, "nooru" to 100L, "noora" to 100L, "ನೂರು" to 100L,
         "innuru" to 200L, "eradu noora" to 200L, "ಮುನೂರು" to 300L,
         "ನಾನೂರು" to 400L, "naalku noora" to 400L,
     )
@@ -84,8 +96,13 @@ object SpokenNumberNormalizer {
             if (value != null) {
                 group = Math.addExact(group, value)
                 sawNumber = true
-            } else if (word in setOf("sau", "सौ", "noora", "nooru")) {
+            } else if (word in setOf("sau", "सौ", "noora", "nooru", "ನೂರು")) {
                 group = Math.multiplyExact(if (group == 0L) 1L else group, 100L)
+                total = Math.addExact(total, group)
+                group = 0
+                sawNumber = true
+            } else if (word in setOf("ಸಾವಿರ", "savira", "sahira", "हजार", "हज़ार", "hazaar", "hajar")) {
+                group = Math.multiplyExact(if (group == 0L) 1L else group, 1_000L)
                 total = Math.addExact(total, group)
                 group = 0
                 sawNumber = true
