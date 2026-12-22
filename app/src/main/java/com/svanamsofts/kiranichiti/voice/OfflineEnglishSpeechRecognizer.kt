@@ -246,37 +246,3 @@ class OfflineEnglishSpeechRecognizer(context: Context, private val listener: Off
         private const val IDLE_POLL_MS = 10L
     }
 }
-
-/** Explicit selector: unavailable language/model IDs fail locally with a seller-readable reason. */
-object OfflineSpeechRecognizerFactory {
-    fun create(
-        context: Context,
-        modelId: String,
-        listener: OfflineSpeechRecognizer.Listener,
-        enableKannada: Boolean = false,
-        kannadaModelPack: KannadaModelPackSpec? = null,
-    ): OfflineSpeechRecognizer {
-        return when (OfflineSpeechModelSelector.select(modelId, enableKannada)) {
-            OfflineSpeechBackend.HINDI_VOSK -> {
-                check(requireNotNull(OfflineSpeechModels.find(modelId)).availableOffline) {
-                    "The selected Indian English speech model is not installed offline."
-                }
-                OfflineEnglishSpeechRecognizer(context, listener)
-            }
-            OfflineSpeechBackend.KANNADA_SHERPA -> {
-                val appContext = context.applicationContext
-                val spec = kannadaModelPack ?: KannadaIndicConformerArtifact.modelPack(
-                    File(appContext.filesDir, "offline-speech/indicconformer-kn"),
-                )
-                OfflineKannadaSpeechRecognizer(spec, listener) {
-                    KannadaModelPackInstaller.installFromStreams(
-                        spec,
-                        appContext.filesDir,
-                        { appContext.assets.open(KannadaIndicConformerArtifact.MODEL_ASSET) },
-                        { appContext.assets.open(KannadaIndicConformerArtifact.TOKENS_ASSET) },
-                    )
-                }
-            }
-        }
-    }
-}
