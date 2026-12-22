@@ -20,7 +20,7 @@ sealed interface VoiceBillingCommand {
     data class AddItems(val items: List<AddItem>) : VoiceBillingCommand
     data class SetPreviousQuantity(val quantity: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
     data class SetPreviousUnit(val unit: MeasureUnit, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
-    data class SetPreviousRate(val ratePaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
+    data class SetPreviousRate(val ratePaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS, val rateUnitBasis: RateUnitBasis? = null) : VoiceBillingCommand
     data class SetPreviousLineTotal(val totalPaise: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
     data object RemovePrevious : VoiceBillingCommand
     data object RestorePrevious : VoiceBillingCommand
@@ -105,8 +105,10 @@ object VoiceBillingCommandParser {
                 ?: return VoiceBillingCommand.Clarify("What amount should I set for the referenced item?")
             val paise = amount.paise
                 ?: return VoiceBillingCommand.Clarify("I could not identify that amount. Please repeat the referenced item's rate or total.")
+            val rateBasisMatch = findExplicitRateBasis(text)
+            if (amount.isTotal && rateBasisMatch != null) return VoiceBillingCommand.Clarify("A line total and a per-unit rate basis are different. Say only the line total, or say a rate with its basis.")
             return if (amount.isTotal) VoiceBillingCommand.SetPreviousLineTotal(paise, requireNotNull(itemReference))
-            else VoiceBillingCommand.SetPreviousRate(paise, requireNotNull(itemReference))
+            else VoiceBillingCommand.SetPreviousRate(paise, requireNotNull(itemReference), rateBasisMatch?.basis)
         }
 
         val changeQuantity = refersToItem && listOf("quantity", "qty", "to ", "change", "set", "बदल", "मात्रा", "ಪ್ರಮಾಣ", "ಸಂಖ್ಯೆ").any(text::contains)
@@ -376,6 +378,21 @@ fun resolveVoiceItemReference(
 
 data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String, val targetLineId: String? = null)
 
+/** Converts an explicitly spoken basis into the row's stored basis without guessing. */
+private fun resolveCorrectionRateBasis(unit: MeasureUnit, spoken: RateUnitBasis): RateUnitBasis? = when (spoken) {
+    RateUnitBasis.PER_KILOGRAM -> when (unit) {
+        MeasureUnit.GRAM -> RateUnitBasis.PER_KILOGRAM
+        MeasureUnit.KILOGRAM -> RateUnitBasis.PER_SELECTED_UNIT
+        else -> null
+    }
+    RateUnitBasis.PER_LITRE -> when (unit) {
+        MeasureUnit.MILLILITRE -> RateUnitBasis.PER_LITRE
+        MeasureUnit.LITRE -> RateUnitBasis.PER_SELECTED_UNIT
+        else -> null
+    }
+    RateUnitBasis.PER_SELECTED_UNIT -> RateUnitBasis.PER_SELECTED_UNIT
+}
+
 fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null): VoiceCommandPreview = when (command) {
     is VoiceBillingCommand.AddItems -> VoiceCommandPreview(command, "Add all ${command.items.size} items?\\n" + command.items.joinToString("\\n") { item -> "• ${item.quantity} ${item.unit.label} ${item.name}" + (item.unitPricePaise?.let { " · rate ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: item.lineTotalPaise?.let { " · line total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()) + when (item.rateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> " /kg"; RateUnitBasis.PER_LITRE -> " /L"; else -> "" } } + "\\nEach item needs seller-confirmed pricing before checkout.")
     is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}${command.unitPricePaise?.let { " at ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: command.lineTotalPaise?.let { " for total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()}${when (command.rateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> " per kg"; RateUnitBasis.PER_LITRE -> " per litre"; else -> "" }}. Confirm the item and seller price.")
@@ -385,8 +402,15 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
     is VoiceBillingCommand.SetPreviousUnit -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
         VoiceCommandPreview(command, "Change ${it.name} unit from ${it.unit.label} to ${command.unit.label}?", it.lineId)
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
-    is VoiceBillingCommand.SetPreviousRate -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
-        VoiceCommandPreview(command, "Set ${it.name} rate to ₹${java.math.BigDecimal.valueOf(command.ratePaise, 2).toPlainString()} per ${it.unit.label}?", it.lineId)
+    is VoiceBillingCommand.SetPreviousRate -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let { line ->
+        val basis = command.rateUnitBasis?.let { resolveCorrectionRateBasis(line.unit, it) }
+        if (command.rateUnitBasis != null && basis == null) {
+            VoiceCommandPreview(VoiceBillingCommand.Clarify("The spoken rate basis does not match ${line.unit.label}. Use grams with per-kilogram, or millilitres with per-litre."), "The spoken rate basis does not match ${line.unit.label}.")
+        } else {
+            val effectiveBasis = basis ?: line.rateUnitBasis
+            val suffix = when (effectiveBasis) { RateUnitBasis.PER_KILOGRAM -> "/kg"; RateUnitBasis.PER_LITRE -> "/L"; else -> "/${line.unit.label}" }
+            VoiceCommandPreview(command, "Set ${line.name} rate to ₹${java.math.BigDecimal.valueOf(command.ratePaise, 2).toPlainString()}$suffix?", line.lineId)
+        }
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no unambiguous referenced item to price."), "There is no active previous item to price.")
     is VoiceBillingCommand.SetPreviousLineTotal -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
         VoiceCommandPreview(command, "Set ${it.name} line total to ₹${java.math.BigDecimal.valueOf(command.totalPaise, 2).toPlainString()}?", it.lineId)
@@ -423,7 +447,9 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selecte
     }
     is VoiceBillingCommand.SetPreviousRate -> {
         val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
-        bill.replace(previous.confirmPrice(command.ratePaise))
+        val correctedBasis = command.rateUnitBasis?.let { resolveCorrectionRateBasis(previous.unit, it) }
+        require(command.rateUnitBasis == null || correctedBasis != null) { "The spoken rate basis is incompatible with the referenced item's unit." }
+        bill.replace(previous.copy(rateUnitBasis = correctedBasis ?: previous.rateUnitBasis).confirmPrice(command.ratePaise))
     }
     is VoiceBillingCommand.SetPreviousLineTotal -> {
         val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous referenced item relative to the selected row.")
