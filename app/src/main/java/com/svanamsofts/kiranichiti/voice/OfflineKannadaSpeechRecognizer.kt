@@ -201,40 +201,34 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         }
     }
 
+    /**
+     * Keep the microphone reader dedicated to capture. IndicConformer is an offline
+     * batch model; decoding a growing recording here starves AudioRecord and drops
+     * incoming audio. Decode exactly once after Stop, on this worker thread.
+     */
     private fun captureAudio(capture: Capture) {
-        val samples = ArrayList<FloatArray>()
+        val samples = FloatArray(MAX_CAPTURE_SAMPLES)
         var sampleCount = 0
-        var lastPartialAt = 0
-        var lastPartialText = ""
         val buffer = ShortArray(BUFFER_SAMPLES)
         var failure: Throwable? = null
+
         try {
             while (!capture.cancelled && !capture.stopRequested && sampleCount < MAX_CAPTURE_SAMPLES) {
-                val count = capture.recorder.read(buffer, 0, minOf(buffer.size, MAX_CAPTURE_SAMPLES - sampleCount), AudioRecord.READ_BLOCKING)
-                if (count > 0) {
-                    samples += FloatArray(count) { buffer[it] / PCM_SCALE }
-                    sampleCount += count
-                    // IndicConformer is an offline model. Re-decode the growing utterance
-                    // once per second so provisional words appear before Stop Listening.
-                    if (sampleCount - lastPartialAt >= SAMPLE_RATE_HZ &&
-                        sampleCount >= SAMPLE_RATE_HZ && !capture.cancelled && !capture.stopRequested
-                    ) {
-                        val snapshot = FloatArray(sampleCount)
-                        var offset = 0
-                        samples.forEach { chunk -> chunk.copyInto(snapshot, offset).also { offset += chunk.size } }
-                        val partial = requireNotNull(engine).recognize(snapshot)
-                        if (partial.isNotBlank() && partial != lastPartialText &&
-                            !capture.cancelled && !capture.stopRequested
-                        ) {
-                            lastPartialText = partial
-                            listener.onPartialTranscript(partial, capture.id)
+                val count = capture.recorder.read(
+                    buffer,
+                    0,
+                    minOf(buffer.size, MAX_CAPTURE_SAMPLES - sampleCount),
+                    AudioRecord.READ_BLOCKING,
+                )
+                when {
+                    count > 0 -> {
+                        for (index in 0 until count) {
+                            samples[sampleCount + index] = buffer[index] / PCM_SCALE
                         }
-                        lastPartialAt = sampleCount
+                        sampleCount += count
                     }
-                } else if (capture.stopRequested || capture.cancelled) {
-                    break
-                } else {
-                    throw IllegalStateException("Microphone read failed ($count).")
+                    capture.stopRequested || capture.cancelled -> break
+                    else -> throw IllegalStateException("Microphone read failed ($count).")
                 }
             }
         } catch (error: Throwable) {
@@ -242,21 +236,20 @@ class OfflineKannadaSpeechRecognizer internal constructor(
         }
 
         try {
-            if (KannadaCapturePolicy.rejects(sampleCount) && !capture.cancelled) {
-                finishWithError(capture, VoiceCaptureMessages.KANNADA_UTTERANCE_TOO_LONG)
-            } else if (failure == null && !capture.cancelled) {
-                val audio = FloatArray(sampleCount)
-                var offset = 0
-                samples.forEach { chunk -> chunk.copyInto(audio, offset).also { offset += chunk.size } }
-                if (audio.isEmpty()) {
+            when {
+                capture.cancelled -> Unit
+                KannadaCapturePolicy.rejects(sampleCount) ->
+                    finishWithError(capture, VoiceCaptureMessages.KANNADA_UTTERANCE_TOO_LONG)
+                failure != null ->
+                    finishWithError(capture, VoiceCaptureMessages.KANNADA_RECOGNITION_FAILED, failure)
+                sampleCount == 0 ->
                     finishWithError(capture, VoiceCaptureMessages.NO_CLEAR_SPEECH)
-                } else {
-                    val text = requireNotNull(engine).recognize(audio)
+                else -> {
+                    val completedAudio = samples.copyOf(sampleCount)
+                    val text = requireNotNull(engine).recognize(completedAudio)
                     if (text.isBlank()) finishWithError(capture, VoiceCaptureMessages.NO_CLEAR_SPEECH)
                     else finishWithFinal(capture, text)
                 }
-            } else if (failure != null) {
-                finishWithError(capture, VoiceCaptureMessages.KANNADA_RECOGNITION_FAILED, failure)
             }
         } catch (error: Throwable) {
             finishWithError(capture, VoiceCaptureMessages.KANNADA_RECOGNITION_FAILED, error)
