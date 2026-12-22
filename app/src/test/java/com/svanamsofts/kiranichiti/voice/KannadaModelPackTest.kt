@@ -172,7 +172,7 @@ class KannadaModelPackTest {
         assertFalse(KannadaCapturePolicy.rejects(KannadaCapturePolicy.MAX_SAMPLES - 1))
         assertTrue(KannadaCapturePolicy.rejects(KannadaCapturePolicy.MAX_SAMPLES))
         assertTrue(KannadaCapturePolicy.rejects(KannadaCapturePolicy.MAX_SAMPLES + 1))
-        assertEquals(10, KannadaCapturePolicy.MAX_SECONDS)
+        assertEquals(20, KannadaCapturePolicy.MAX_SECONDS)
     }
 
     private fun spec(root: File, model: File, tokens: File) = KannadaModelPackSpec(root, model.length(), hash(model), tokens.length(), hash(tokens))
