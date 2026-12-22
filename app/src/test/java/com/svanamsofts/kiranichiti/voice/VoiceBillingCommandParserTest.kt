@@ -387,4 +387,24 @@ class VoiceBillingCommandParserTest {
         assertEquals(first.lineId, resolveVoiceItemReference(twoLineBill, VoiceItemReference.THAT, second.lineId)?.lineId)
         assertEquals(third.lineId, resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, null)?.lineId)
     }
+
+    @Test fun selectedBillRowDefinesPreviousItemForPreviewAndConfirmedExecution() {
+        val first = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM)
+        val selected = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
+        val bill = Bill().add(first).add(selected)
+        val command = VoiceBillingCommand.SetPreviousQuantity(4)
+
+        val preview = previewVoiceCommand(bill, command, selected.lineId)
+        assertTrue(preview.summary.contains("Rice"))
+        assertTrue(preview.summary.contains("from 1 to 4"))
+
+        val updated = applyConfirmedVoiceCommand(bill, command, selected.lineId)
+        assertEquals(4L, updated.lines.first().quantity)
+        assertEquals(2L, updated.lines.last().quantity)
+        assertEquals(first.lineId, updated.lines.first().lineId)
+        assertEquals(selected.lineId, updated.lines.last().lineId)
+
+        val boundary = previewVoiceCommand(bill, command, first.lineId)
+        assertTrue(boundary.command is VoiceBillingCommand.Clarify)
+    }
 }
