@@ -40,7 +40,7 @@ jobs:
             throw "Gradle Wrapper JAR checksum mismatch."
           }
 
-      - name: Fetch and verify pinned Kannada CTC model
+      - name: Fetch and verify pinned Kannada model and tokenizer
         shell: bash
         run: bash scripts/prepare-kannada-model.sh
 
@@ -59,6 +59,56 @@ jobs:
       - name: Build debug APK
         shell: pwsh
         run: .\gradlew.bat assembleDebug
+
+      - name: Verify Kannada assets inside APK
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $apkFiles = @(Get-ChildItem "app/build/outputs/apk/debug" -Filter "*.apk" -File)
+          if ($apkFiles.Count -ne 1) {
+            throw "Expected exactly one debug APK; found $($apkFiles.Count)."
+          }
+
+          $expected = @{
+            "assets/kannada-indicconformer/model.int8.onnx" = @{
+              Bytes = 140337395
+              Sha256 = "16d950f36cfdb01eecc827dfa7b153562fff7e0aa4a81f6fe3011fa061a352d2"
+            }
+            "assets/kannada-indicconformer/tokens.txt" = @{
+              Bytes = 67605
+              Sha256 = "ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2"
+            }
+          }
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($apkFiles[0].FullName)
+          try {
+            foreach ($entryName in $expected.Keys) {
+              $entry = $zip.GetEntry($entryName)
+              if ($null -eq $entry) {
+                throw "APK is missing required asset: $entryName"
+              }
+              if ($entry.Length -ne $expected[$entryName].Bytes) {
+                throw "APK asset size mismatch for $entryName. Actual: $($entry.Length)"
+              }
+
+              $stream = $entry.Open()
+              $sha = [System.Security.Cryptography.SHA256]::Create()
+              try {
+                $actualHash = [Convert]::ToHexString($sha.ComputeHash($stream)).ToLowerInvariant()
+              }
+              finally {
+                $stream.Dispose()
+                $sha.Dispose()
+              }
+              if ($actualHash -ne $expected[$entryName].Sha256) {
+                throw "APK asset SHA-256 mismatch for $entryName. Actual: $actualHash"
+              }
+              Write-Host "VERIFIED $entryName ($($entry.Length) bytes, $actualHash)"
+            }
+          }
+          finally {
+            $zip.Dispose()
+          }
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
