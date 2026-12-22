@@ -495,9 +495,12 @@ private fun BillingScreen(repository: BillingRepository) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && (voiceListening || voicePreparing || voiceProcessing || correctingLineId != null)) {
                 captureGuard.invalidate()
+                balancePaymentCaptureTarget.cancel()
+                pendingBalanceVoicePermissionBillId = null
                 correctingLineId = null
                 voiceSession.cancelListening()
                 voiceListening = false
+                voicePreparing = false
                 voiceProcessing = false
                 voiceMessage = "Recording stopped when KUBERR KIRANA went to the background. Retry if needed."
             }
@@ -1357,7 +1360,12 @@ private fun BillingScreen(repository: BillingRepository) {
                                 val stopped = runCatching { voiceSession.stopListening() }
                                 voiceListening = false
                                 voiceProcessing = stopped.isSuccess
-                                if (stopped.isFailure) voiceMessage = VoiceCaptureMessages.RECORDING_FAILED
+                                if (stopped.isFailure) {
+                                    cancelBalancePaymentVoiceCapture()
+                                    voiceMessage = VoiceCaptureMessages.RECORDING_FAILED
+                                } else {
+                                    voiceMessage = "Finishing the offline recording…"
+                                }
                             } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                 startBalancePaymentVoiceCapture(selected)
                             } else {
@@ -1398,7 +1406,7 @@ private fun BillingScreen(repository: BillingRepository) {
                 }
             },
             confirmButton = {
-                TextButton(enabled = !creditCollectionBusy, onClick = {
+                TextButton(enabled = !creditCollectionBusy && !voicePreparing && !voiceListening && !voiceProcessing, onClick = {
                     val amountPaise = runCatching { parseRupeesPaise(creditCollectionAmount) }
                         .getOrElse { notice = it.message; null }
                     if (amountPaise == null || amountPaise <= 0L) notice = "Enter a valid amount received."
@@ -1410,6 +1418,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 repository.recordCreditCollection(selected.id, creditCollectionMode, amountPaise, "Balance payment received by ${creditCollectionMode.name}")
                             }.onSuccess { remaining ->
                                 notice = if (remaining == 0L) "Balance fully paid." else "Payment saved. Remaining balance: ${remaining.formatRupees()}."
+                                cancelBalancePaymentVoiceCapture()
                                 creditCollectionBill = null
                                 creditCollectionVoiceSummary = null
                             }.onFailure { notice = it.message ?: "Could not save balance payment." }
