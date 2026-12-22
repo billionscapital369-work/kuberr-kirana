@@ -833,6 +833,7 @@ class VoiceBillingCommandParserTest {
         assertTrue(VoiceBillingCommandParser.parse("received cash") is VoiceBillingCommand.Clarify)
         assertTrue(VoiceBillingCommandParser.parse("received 200 cash by UPI") is VoiceBillingCommand.Clarify)
         assertTrue(VoiceBillingCommandParser.parse("received 0 cash") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("received -200 cash") is VoiceBillingCommand.Clarify)
         assertTrue(VoiceBillingCommandParser.parse("received 200 cash and 300 UPI") is VoiceBillingCommand.Clarify)
     }
 
