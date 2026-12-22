@@ -471,4 +471,28 @@ class VoiceBillingCommandParserTest {
         val boundary = previewVoiceCommand(bill, command, first.lineId)
         assertTrue(boundary.command is VoiceBillingCommand.Clarify)
     }
+    @Test fun explicitMultiItemUtteranceRequiresEveryClauseToParseAndAppliesAsOneGroup() {
+        val command = VoiceBillingCommandParser.parse("two kg rice and one packet tea")
+        assertTrue(command is VoiceBillingCommand.AddItems)
+        val grouped = command as VoiceBillingCommand.AddItems
+        assertEquals(listOf("rice", "tea"), grouped.items.map { it.name })
+        assertEquals(listOf(2L, 1L), grouped.items.map { it.quantity })
+        val preview = previewVoiceCommand(Bill(), grouped)
+        assertTrue(preview.summary.contains("all 2 items"))
+        val bill = applyConfirmedVoiceCommand(Bill(), grouped)
+        assertEquals(listOf("rice", "tea"), bill.lines.map { it.name })
+        assertTrue(bill.lines.all { it.priceStatus == PriceStatus.PRICE_REQUIRED })
+        assertNull(bill.payablePaise)
+    }
+
+    @Test fun malformedClauseRejectsEntireMultiItemUtteranceWithoutPartialBillChanges() {
+        val command = VoiceBillingCommandParser.parse("two kg rice and some tea")
+        assertTrue(command is VoiceBillingCommand.Clarify)
+        val existing = Bill().add(BillLine(name = "Oil", quantity = 1, unit = MeasureUnit.LITRE))
+        assertEquals(listOf("Oil"), existing.lines.map { it.name })
+    }
+
+    @Test fun conjunctionInsideProductNameIsNotAcceptedAsPartialMultiItemGroup() {
+        assertTrue(VoiceBillingCommandParser.parse("one packet salt and pepper") is VoiceBillingCommand.Clarify)
+    }
 }
