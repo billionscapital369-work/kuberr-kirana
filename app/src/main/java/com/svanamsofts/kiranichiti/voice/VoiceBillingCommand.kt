@@ -197,6 +197,49 @@ object VoiceBillingCommandParser {
     private data class UnitWord(val unit: MeasureUnit, val words: List<String>)
 }
 
+
+/** Relative speech references are resolved only against an explicit bill-row cursor. */
+enum class VoiceItemReference { PREVIOUS, NEXT, THIS, THAT }
+
+fun parseVoiceItemReference(transcript: String): VoiceItemReference? {
+    val text = transcript.lowercase(Locale.ROOT)
+    val terms = listOf(
+        VoiceItemReference.PREVIOUS to listOf("previous", "last", "hindina", "ಹಿಂದಿನ", "ಹಿಂದಿನದು", "पिछला", "पिछले", "पिछली"),
+        VoiceItemReference.NEXT to listOf("next", "mundina", "ಮುಂದಿನ", "ಮುಂದಿನದು", "अगला", "अगले", "अगली"),
+        VoiceItemReference.THIS to listOf("this", "idu", "ಇದು", "ಈ", "यह", "इस"),
+        VoiceItemReference.THAT to listOf("that", "adu", "ಅದು", "ಆ", "वह", "उस"),
+    )
+    val matches = terms.flatMap { (reference, words) ->
+        words.filter { word ->
+            Regex("(?<![\\p{L}])" + Regex.escape(word) + "(?![\\p{L}])", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        }.map { reference }
+    }.distinct()
+    return matches.singleOrNull()
+}
+
+/**
+ * Resolve relative references against the currently selected row.
+ * With no selected row, PREVIOUS retains legacy "most recently added" behaviour.
+ * THAT is accepted only when exactly one non-selected row exists.
+ */
+fun resolveVoiceItemReference(
+    bill: Bill,
+    reference: VoiceItemReference,
+    selectedLineId: String?,
+): BillLine? {
+    if (bill.lines.isEmpty()) return null
+    val selectedIndex = selectedLineId?.let { id -> bill.lines.indexOfFirst { it.lineId == id } }
+        ?.takeIf { it >= 0 }
+    return when (reference) {
+        VoiceItemReference.PREVIOUS -> if (selectedIndex == null) bill.lines.lastOrNull()
+            else bill.lines.getOrNull(selectedIndex - 1)
+        VoiceItemReference.NEXT -> selectedIndex?.let { bill.lines.getOrNull(it + 1) }
+        VoiceItemReference.THIS -> selectedIndex?.let { bill.lines.getOrNull(it) }
+        VoiceItemReference.THAT -> bill.lines.filterIndexed { index, _ -> index != selectedIndex }
+            .singleOrNull()
+    }
+}
+
 data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String)
 
 fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandPreview = when (command) {
