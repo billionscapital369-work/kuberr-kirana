@@ -386,7 +386,8 @@ data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: St
  */
 private fun convertVoiceUnitCorrection(line: BillLine, target: MeasureUnit): BillLine? {
     if (line.unit == target) return line
-    return when (line.unit to target) {
+    return try {
+        when (line.unit to target) {
         MeasureUnit.GRAM to MeasureUnit.KILOGRAM,
         MeasureUnit.MILLILITRE to MeasureUnit.LITRE -> {
             if (line.quantity % 1000L != 0L) return null
@@ -418,6 +419,9 @@ private fun convertVoiceUnitCorrection(line: BillLine, target: MeasureUnit): Bil
             }
             line.copy(unit = target, rateUnitBasis = safeBasis)
         }
+        }
+    } catch (_: ArithmeticException) {
+        null
     }
 }
 
