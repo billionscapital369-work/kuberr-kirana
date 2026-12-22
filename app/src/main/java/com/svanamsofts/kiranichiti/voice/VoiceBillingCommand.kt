@@ -166,12 +166,12 @@ object VoiceBillingCommandParser {
     /** Only explicit spoken basis phrases alter the default unit-rate interpretation. */
     private fun findExplicitRateBasis(text: String): RateBasisMatch? {
         val phrases = listOf(
-            RateUnitBasis.PER_KILOGRAM to listOf("per\s+kilograms?", "per\s+kilos?", "per\s+kg", "प्रति\s*किलो", "ಪ್ರತಿ\s*ಕೆಜಿ", "ಪ್ರತಿ\s*ಕಿಲೋ"),
-            RateUnitBasis.PER_LITRE to listOf("per\s+litres?", "per\s+liters?", "per\s+l", "प्रति\s*लीटर", "ಪ್ರತಿ\s*ಲೀಟರ್", "ಪ್ರತಿ\s*ಲಿಟರ್"),
+            RateUnitBasis.PER_KILOGRAM to listOf("per\\s+kilograms?", "per\\s+kilos?", "per\\s+kg", "प्रति\\s*किलो", "ಪ್ರತಿ\\s*ಕೆಜಿ", "ಪ್ರತಿ\\s*ಕಿಲೋ"),
+            RateUnitBasis.PER_LITRE to listOf("per\\s+litres?", "per\\s+liters?", "per\\s+l", "प्रति\\s*लीटर", "ಪ್ರತಿ\\s*ಲೀಟರ್", "ಪ್ರತಿ\\s*ಲಿಟರ್"),
         )
         val matches = phrases.flatMap { (basis, patterns) ->
             patterns.mapNotNull { pattern ->
-                Regex("(?<![\p{L}])(?:$pattern)(?![\p{L}])", RegexOption.IGNORE_CASE)
+                Regex("(?<![\\p{L}])(?:$pattern)(?![\\p{L}])", RegexOption.IGNORE_CASE)
                     .find(text)?.let { RateBasisMatch(basis, it.range.first, it.range.last + 1) }
             }
         }
@@ -207,7 +207,10 @@ object VoiceBillingCommandParser {
         transcript: String,
         expression: RegionalWeightExpression,
     ): VoiceBillingCommand {
-        val amount = findMarkedAmount(source.lowercase(Locale.ROOT))
+        val normalized = source.lowercase(Locale.ROOT)
+        val amount = findMarkedAmount(normalized)
+        val rateBasisMatch = findExplicitRateBasis(normalized)
+        if (rateBasisMatch != null && rateBasisMatch.basis != RateUnitBasis.PER_KILOGRAM) return VoiceBillingCommand.Clarify("The spoken rate basis does not match this weight quantity. Use per-kilogram for grams.")
         if (amount?.paise == null && amount != null) {
             return VoiceBillingCommand.Clarify("I heard a rate or total but could not confidently identify its amount. Enter the amount in the Rate cell.")
         }
@@ -218,6 +221,7 @@ object VoiceBillingCommandParser {
         var name = source
         val ranges = mutableListOf(expression.start to expression.end)
         amount?.let { ranges += it.markerStart to it.markerEnd; ranges += it.start to it.end }
+        rateBasisMatch?.let { ranges += it.start to it.end }
         ranges.sortedByDescending { it.first }.forEach { (start, end) ->
             name = name.replaceRange(start, end, " ")
         }
@@ -225,7 +229,7 @@ object VoiceBillingCommandParser {
             .forEach { name = name.replace(wholeWord(it), " ") }
         name = name.replace(Regex("\\\s+"), " ").trim { it.isWhitespace() || it in ".,;:!?\"'" }
         if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
-        return VoiceBillingCommand.AddItem(name, expression.grams, MeasureUnit.GRAM, transcript.trim(), pricePaise, lineTotalPaise)
+        return VoiceBillingCommand.AddItem(name, expression.grams, MeasureUnit.GRAM, transcript.trim(), pricePaise, lineTotalPaise, if (rateBasisMatch != null) RateUnitBasis.PER_KILOGRAM else RateUnitBasis.PER_SELECTED_UNIT)
     }
 
     private data class NumberMatch(val value: Long, val token: String, val start: Int, val end: Int)
@@ -400,7 +404,7 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selecte
         command.items.fold(bill) { current, item -> applyConfirmedVoiceCommand(current, item) }
     }
     is VoiceBillingCommand.AddItem -> bill.add(
-        BillLine(name = command.name, originalSpokenText = command.transcript, quantity = command.quantity, unit = command.unit)
+        BillLine(name = command.name, originalSpokenText = command.transcript, quantity = command.quantity, unit = command.unit, rateUnitBasis = command.rateUnitBasis)
             .let { line -> when {
                 command.unitPricePaise != null -> line.confirmPrice(command.unitPricePaise)
                 command.lineTotalPaise != null -> line.confirmLineTotal(command.lineTotalPaise)
@@ -445,6 +449,7 @@ fun replaceLineFromVoice(bill: Bill, lineId: String, command: VoiceBillingComman
         originalSpokenText = command.transcript,
         quantity = command.quantity,
         unit = command.unit,
+        rateUnitBasis = command.rateUnitBasis,
         unitPricePaise = null,
         priceStatus = com.svanamsofts.kiranichiti.billing.PriceStatus.PRICE_REQUIRED,
         priceBasis = if (command.lineTotalPaise != null) PriceBasis.LINE_TOTAL else PriceBasis.UNIT_RATE,
