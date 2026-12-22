@@ -97,6 +97,9 @@ fun Receipt.toText(columns: Int): String {
                 val unitPrice = item.unitPricePaise
                     ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating a receipt.")
                 require(unitPrice >= 0) { "Receipt unit rate is invalid for ${item.name}." }
+                require(item.rateUnitBasis != RateUnitBasis.PER_KILOGRAM || item.unit == MeasureUnit.GRAM) {
+                    "Kilogram rate basis is only valid for gram quantities."
+                }
                 val expected = if (item.unit == MeasureUnit.GRAM && item.rateUnitBasis == RateUnitBasis.PER_KILOGRAM)
                     BigDecimal.valueOf(item.quantity).multiply(BigDecimal.valueOf(unitPrice))
                         .divide(BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
