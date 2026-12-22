@@ -130,6 +130,7 @@ private fun BillingScreen(repository: BillingRepository) {
     var creditCollectionAmount by remember { mutableStateOf("") }
     var creditCollectionMode by remember { mutableStateOf(PaymentMode.CASH) }
     var creditCollectionBusy by remember { mutableStateOf(false) }
+    var creditCollectionVoiceSummary by remember { mutableStateOf<String?>(null) }
     var catalogueName by remember { mutableStateOf("") }
     var catalogueRate by remember { mutableStateOf("") }
     var catalogueSearch by remember { mutableStateOf("") }
@@ -321,6 +322,25 @@ private fun BillingScreen(repository: BillingRepository) {
     finalHandler.value = final@{ text, captureId ->
         voiceTranscript = text
         when (val command = VoiceBillingCommandParser.parse(text)) {
+                is VoiceBillingCommand.RecordBalancePayment -> {
+                    val selected = creditCollectionBill
+                    if (selected == null) {
+                        voiceMessage = "Select a completed bill with an outstanding balance in History first. No payment was recorded."
+                    } else if (command.amountPaise > selected.balanceDuePaise) {
+                        voiceMessage = "The spoken amount exceeds this bill's outstanding balance. Correct the amount; nothing was recorded."
+                    } else {
+                        creditCollectionAmount = java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()
+                        creditCollectionMode = command.mode
+                        val remaining = selected.balanceDuePaise - command.amountPaise
+                        creditCollectionVoiceSummary = "Voice proposal · ${command.mode.name}: ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()} · Remaining after confirmation: ₹${java.math.BigDecimal.valueOf(remaining, 2).toPlainString()}."
+                        voiceMessage = "Review the voice-entered balance collection, then press Confirm received. No money was recorded yet."
+                    }
+                    captureGuard.invalidate()
+                    voiceSession.cancelListening()
+                    voiceListening = false
+                    voiceProcessing = false
+                    return@final
+                }
                 is VoiceBillingCommand.SetBillDiscount, is VoiceBillingCommand.SetBillAdjustment -> {
                     voicePreview = previewVoiceCommand(bill, command, selectedBillLineId)
                     captureGuard.invalidate()
@@ -856,6 +876,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                                 creditCollectionBill = saved
                                                 creditCollectionAmount = ""
                                                 creditCollectionMode = PaymentMode.CASH
+                                                creditCollectionVoiceSummary = null
                                             } else scope.launch {
                                                 repository.load(saved.id)?.let { savedBill ->
                                                     runCatching {
@@ -1275,6 +1296,23 @@ private fun BillingScreen(repository: BillingRepository) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Outstanding: ${selected.balanceDuePaise.formatRupees()}")
+                    creditCollectionVoiceSummary?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
+                    OutlinedButton(
+                        enabled = !voicePreparing && !voiceProcessing && !creditCollectionBusy,
+                        onClick = {
+                            if (voiceListening) {
+                                val stopped = runCatching { voiceSession.stopListening() }
+                                voiceListening = false
+                                voiceProcessing = stopped.isSuccess
+                                if (stopped.isFailure) voiceMessage = VoiceCaptureMessages.RECORDING_FAILED
+                            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                voiceMessage = null
+                                voiceTranscript = ""
+                                startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
+                                    { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
+                            } else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                    ) { Text(if (voiceListening) "Stop voice" else "Speak amount + payment mode", maxLines = 1, softWrap = false) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(PaymentMode.CASH, PaymentMode.UPI, PaymentMode.OTHER).forEach { candidate ->
                             FilterChip(selected = creditCollectionMode == candidate, onClick = { creditCollectionMode = candidate }, label = { Text(candidate.name) })
@@ -1304,13 +1342,14 @@ private fun BillingScreen(repository: BillingRepository) {
                             }.onSuccess { remaining ->
                                 notice = if (remaining == 0L) "Balance fully paid." else "Payment saved. Remaining balance: ${remaining.formatRupees()}."
                                 creditCollectionBill = null
+                                creditCollectionVoiceSummary = null
                             }.onFailure { notice = it.message ?: "Could not save balance payment." }
                             creditCollectionBusy = false
                         }
                     }
                 }) { Text(if (creditCollectionBusy) "Saving…" else "Confirm received") }
             },
-            dismissButton = { TextButton(enabled = !creditCollectionBusy, onClick = { creditCollectionBill = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !creditCollectionBusy, onClick = { creditCollectionBill = null; creditCollectionVoiceSummary = null }) { Text("Cancel") } },
         )
     }
 
