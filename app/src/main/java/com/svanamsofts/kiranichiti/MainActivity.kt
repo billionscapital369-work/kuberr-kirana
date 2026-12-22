@@ -707,7 +707,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 Box {
                                     TextButton(onClick = { unitExpanded = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text(selectedUnit?.label ?: "Unit", maxLines = 1, softWrap = false) }
                                     DropdownMenu(expanded = unitExpanded, onDismissRequest = { unitExpanded = false }) {
-                                        MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; if (unit != MeasureUnit.GRAM && unit != MeasureUnit.MILLILITRE) selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; unitExpanded = false; rateFocusRequester.requestFocus() }) }
+                                        MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; if ((unit == MeasureUnit.GRAM && selectedRateUnitBasis == RateUnitBasis.PER_LITRE) || (unit == MeasureUnit.MILLILITRE && selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) || (unit != MeasureUnit.GRAM && unit != MeasureUnit.MILLILITRE)) selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; unitExpanded = false; rateFocusRequester.requestFocus() }) }
                                     }
                                 }
                             }
@@ -1181,7 +1181,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                     Box(Modifier.weight(1f)) {
                                         OutlinedButton(onClick = { catalogueUnitExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("${billingText(displayLanguage, "unit")}: ${catalogueUnit.label}") }
                                         DropdownMenu(expanded = catalogueUnitExpanded, onDismissRequest = { catalogueUnitExpanded = false }) {
-                                            MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { catalogueUnit = unit; if (unit != MeasureUnit.GRAM) catalogueRateBasis = RateUnitBasis.PER_SELECTED_UNIT; catalogueUnitExpanded = false }) }
+                                            MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { catalogueUnit = unit; if ((unit == MeasureUnit.GRAM && catalogueRateBasis == RateUnitBasis.PER_LITRE) || (unit == MeasureUnit.MILLILITRE && catalogueRateBasis == RateUnitBasis.PER_KILOGRAM) || (unit != MeasureUnit.GRAM && unit != MeasureUnit.MILLILITRE)) catalogueRateBasis = RateUnitBasis.PER_SELECTED_UNIT; catalogueUnitExpanded = false }) }
                                         }
                                     }
                                     OutlinedTextField(
@@ -1215,7 +1215,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         Box {
                                             TextButton(onClick = { catalogueRateBasisExpanded = true }) { Text(when (catalogueRateBasis) { RateUnitBasis.PER_KILOGRAM -> "₹/kg"; RateUnitBasis.PER_LITRE -> "₹/L"; else -> if (catalogueUnit == MeasureUnit.GRAM) "₹/g" else "₹/ml" }) }
                                             DropdownMenu(expanded = catalogueRateBasisExpanded, onDismissRequest = { catalogueRateBasisExpanded = false }) {
-                                                DropdownMenuItem(text = { Text("₹/g") }, onClick = { catalogueRateBasis = RateUnitBasis.PER_SELECTED_UNIT; catalogueRateBasisExpanded = false })
+                                                DropdownMenuItem(text = { Text(if (catalogueUnit == MeasureUnit.GRAM) "₹/g" else "₹/ml") }, onClick = { catalogueRateBasis = RateUnitBasis.PER_SELECTED_UNIT; catalogueRateBasisExpanded = false })
                                                 DropdownMenuItem(text = { Text(if (catalogueUnit == MeasureUnit.GRAM) "₹/kg" else "₹/L") }, onClick = { catalogueRateBasis = if (catalogueUnit == MeasureUnit.GRAM) RateUnitBasis.PER_KILOGRAM else RateUnitBasis.PER_LITRE; catalogueRateBasisExpanded = false })
                                             }
                                         }
