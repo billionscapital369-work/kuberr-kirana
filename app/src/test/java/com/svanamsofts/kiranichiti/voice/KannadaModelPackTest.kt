@@ -162,10 +162,10 @@ class KannadaModelPackTest {
         assertTrue(released)
     }
 
-    @Test fun keepsHindiDefaultAndRequiresExplicitKannadaSelection() {
+    @Test fun keepsKannadaAsNewInstallDefaultAndHindiAsAlternate() {
+        assertEquals(OfflineSpeechBackend.KANNADA_SHERPA, OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID))
         assertEquals(OfflineSpeechBackend.HINDI_VOSK, OfflineSpeechModelSelector.select(OfflineSpeechModels.HINDI_VOSK_ID))
-        assertThrows(IllegalStateException::class.java) { OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) }
-        assertEquals(OfflineSpeechBackend.KANNADA_SHERPA, OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, enableKannada = true))
+        assertThrows(IllegalStateException::class.java) { OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, enableKannada = false) }
     }
 
     @Test fun captureLimitRejectsRatherThanTranscribingTruncatedAudio() {
