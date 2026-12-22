@@ -310,6 +310,15 @@ private fun BillingScreen(repository: BillingRepository) {
     finalHandler.value = final@{ text, captureId ->
         voiceTranscript = text
         when (val command = VoiceBillingCommandParser.parse(text)) {
+                is VoiceBillingCommand.AddItems -> {
+                    voicePreview = previewVoiceCommand(bill, command, selectedBillLineId)
+                    captureGuard.invalidate()
+                    voiceSession.cancelListening()
+                    voiceListening = false
+                    voiceProcessing = false
+                    voiceMessage = "Multiple items recognized. Review the complete group before adding."
+                    return@final
+                }
                 is VoiceBillingCommand.AddItem -> {
                     val replacementId = correctingLineId
                     if (replacementId == null) {
@@ -1203,8 +1212,8 @@ private fun BillingScreen(repository: BillingRepository) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Transcript: ${voiceTranscript.ifBlank { "(empty)" }}")
                     Text(preview.summary)
-                    if (!needsClarification && preview.command is VoiceBillingCommand.AddItem) {
-                        Text("No price was heard or added. Confirm a seller price in the bill item before checkout.", color = MaterialTheme.colorScheme.error)
+                    if (!needsClarification && (preview.command is VoiceBillingCommand.AddItem || preview.command is VoiceBillingCommand.AddItems)) {
+                        Text("No unstated price was added. Confirm seller prices for every item before checkout.", color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -1220,6 +1229,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 voicePreview = null
                                 val details = when (val command = preview.command) {
                                     is VoiceBillingCommand.AddItem -> "Voice added ${command.name} without a price"
+                                    is VoiceBillingCommand.AddItems -> "Voice added ${command.items.size} reviewed items; prices are required"
                                     is VoiceBillingCommand.SetPreviousQuantity -> "Voice changed previous item quantity to ${command.quantity}"
                                     VoiceBillingCommand.RemovePrevious -> "Voice removed previous item"
                                     VoiceBillingCommand.RestorePrevious -> "Voice restored previous item"
@@ -1228,8 +1238,8 @@ private fun BillingScreen(repository: BillingRepository) {
                                 scope.launch {
                                     runCatching { repository.save(updated, shopName = shopName, eventType = "VOICE_COMMAND_APPLIED", details = details) }
                                         .onSuccess {
-                                            notice = if (preview.command is VoiceBillingCommand.AddItem)
-                                                "Voice item added. Seller-confirmed price is required before checkout."
+                                            notice = if (preview.command is VoiceBillingCommand.AddItem || preview.command is VoiceBillingCommand.AddItems)
+                                                "Voice item group added. Seller-confirmed prices are required before checkout."
                                             else "Voice command applied and saved on this device."
                                         }
                                         .onFailure { notice = "Voice change is on screen but could not be saved: ${it.message}" }
