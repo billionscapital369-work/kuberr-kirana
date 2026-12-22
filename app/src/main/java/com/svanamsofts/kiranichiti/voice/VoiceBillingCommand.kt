@@ -402,6 +402,11 @@ fun resolveVoiceItemReference(
 
 data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String, val targetLineId: String? = null, val targetBillId: String? = null)
 
+private fun billVoicePreviewToken(bill: Bill): String = buildString {
+    append(bill.id).append('|').append(bill.discountPaise).append('|').append(bill.adjustmentPaise)
+    bill.lines.forEach { line -> append('|').append(line.lineId).append(':').append(line.name).append(':').append(line.quantity).append(':').append(line.unit.name).append(':').append(line.priceStatus.name).append(':').append(line.priceBasis.name).append(':').append(line.unitPricePaise).append(':').append(line.lineTotalPaise).append(':').append(line.rateUnitBasis.name) }
+}
+
 /**
  * Applies a seller-confirmed unit correction. Metric scale conversions preserve
  * physical quantity and monetary value; if the integer quantity model cannot
@@ -471,7 +476,7 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
         else if (command.amountPaise > bill.subtotalPaise) VoiceCommandPreview(VoiceBillingCommand.Clarify("The bill discount cannot exceed the priced subtotal."), "Discount ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()} exceeds subtotal ₹${java.math.BigDecimal.valueOf(bill.subtotalPaise, 2).toPlainString()}. No change will be made.")
         else {
             val nextPayable = Math.addExact(bill.subtotalPaise - command.amountPaise, bill.adjustmentPaise)
-            VoiceCommandPreview(command, "Set bill discount from ₹${java.math.BigDecimal.valueOf(bill.discountPaise, 2).toPlainString()} to ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()}? Subtotal ₹${java.math.BigDecimal.valueOf(bill.subtotalPaise, 2).toPlainString()}; current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}; proposed payable ₹${java.math.BigDecimal.valueOf(nextPayable, 2).toPlainString()}.", targetBillId = bill.id)
+            VoiceCommandPreview(command, "Set bill discount from ₹${java.math.BigDecimal.valueOf(bill.discountPaise, 2).toPlainString()} to ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()}? Subtotal ₹${java.math.BigDecimal.valueOf(bill.subtotalPaise, 2).toPlainString()}; current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}; proposed payable ₹${java.math.BigDecimal.valueOf(nextPayable, 2).toPlainString()}.", targetBillId = billVoicePreviewToken(bill))
         }
     }
     is VoiceBillingCommand.SetBillAdjustment -> {
@@ -480,7 +485,7 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
         else {
             val nextPayable = runCatching { Math.addExact(bill.subtotalPaise - bill.discountPaise, command.amountPaise) }.getOrNull()
             if (nextPayable == null || nextPayable < 0) VoiceCommandPreview(VoiceBillingCommand.Clarify("That adjustment would make the bill total negative or overflow. No change was made."), "The proposed adjustment is invalid. Current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}.")
-            else VoiceCommandPreview(command, "Set bill adjustment from ₹${java.math.BigDecimal.valueOf(bill.adjustmentPaise, 2).toPlainString()} to ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()}? Current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}; proposed payable ₹${java.math.BigDecimal.valueOf(nextPayable, 2).toPlainString()}.", targetBillId = bill.id)
+            else VoiceCommandPreview(command, "Set bill adjustment from ₹${java.math.BigDecimal.valueOf(bill.adjustmentPaise, 2).toPlainString()} to ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()}? Current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}; proposed payable ₹${java.math.BigDecimal.valueOf(nextPayable, 2).toPlainString()}.", targetBillId = billVoicePreviewToken(bill))
         }
     }
     is VoiceBillingCommand.AddItems -> VoiceCommandPreview(command, "Add all ${command.items.size} items?\\n" + command.items.joinToString("\\n") { item -> "• ${item.quantity} ${item.unit.label} ${item.name}" + (item.unitPricePaise?.let { " · rate ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: item.lineTotalPaise?.let { " · line total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()) + when (item.rateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> " /kg"; RateUnitBasis.PER_LITRE -> " /L"; else -> "" } } + "\\nEach item needs seller-confirmed pricing before checkout.")
