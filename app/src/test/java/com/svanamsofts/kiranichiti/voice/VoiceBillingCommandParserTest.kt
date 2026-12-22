@@ -298,4 +298,38 @@ class VoiceBillingCommandParserTest {
         assertTrue(VoiceBillingCommandParser.parse("डेढ़ किलो चावल") is VoiceBillingCommand.Clarify)
         assertTrue(VoiceBillingCommandParser.parse("ಅರ್ಧ ಕಿಲೋ ಅಕ್ಕಿ") is VoiceBillingCommand.Clarify)
     }
+
+    @Test fun previousItemRateAndLineTotalCommandsRequireReviewAndPreserveRowIdentity() {
+        val rateCommand = VoiceBillingCommandParser.parse("previous item rate 55")
+        val totalCommand = VoiceBillingCommandParser.parse("ಹಿಂದಿನ item ಒಟ್ಟು 110")
+        assertEquals(VoiceBillingCommand.SetPreviousRate(5_500L), rateCommand)
+        assertEquals(VoiceBillingCommand.SetPreviousLineTotal(11_000L), totalCommand)
+
+        val original = BillLine(name = "Rice", quantity = 2, unit = MeasureUnit.KILOGRAM)
+        val bill = Bill().add(original)
+        val ratePreview = previewVoiceCommand(bill, rateCommand)
+        assertTrue(ratePreview.summary.contains("Rice"))
+        assertTrue(ratePreview.summary.contains("55.00"))
+
+        val priced = applyConfirmedVoiceCommand(bill, rateCommand)
+        assertEquals(original.lineId, priced.lines.single().lineId)
+        assertEquals(5_500L, priced.lines.single().unitPricePaise)
+        assertEquals(11_000L, priced.lines.single().amountPaise)
+        assertEquals(PriceBasis.UNIT_RATE, priced.lines.single().priceBasis)
+
+        val totalBill = applyConfirmedVoiceCommand(bill, totalCommand)
+        assertEquals(original.lineId, totalBill.lines.single().lineId)
+        assertNull(totalBill.lines.single().unitPricePaise)
+        assertEquals(11_000L, totalBill.lines.single().lineTotalPaise)
+        assertEquals(PriceBasis.LINE_TOTAL, totalBill.lines.single().priceBasis)
+        assertEquals(11_000L, totalBill.lines.single().amountPaise)
+    }
+
+    @Test fun previousItemPriceCommandClarifiesWhenAmountOrTargetIsMissing() {
+        assertTrue(VoiceBillingCommandParser.parse("previous item rate") is VoiceBillingCommand.Clarify)
+        val command = VoiceBillingCommand.SetPreviousRate(5_500L)
+        val preview = previewVoiceCommand(Bill(), command)
+        assertTrue(preview.command is VoiceBillingCommand.Clarify)
+        assertTrue(preview.summary.contains("no active previous item"))
+    }
 }
