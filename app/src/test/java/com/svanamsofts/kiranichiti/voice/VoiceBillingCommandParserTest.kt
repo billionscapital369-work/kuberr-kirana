@@ -795,6 +795,19 @@ class VoiceBillingCommandParserTest {
         assertEquals(2L, changedAfterPreview.lines.single().quantity)
     }
 
+    @Test fun balanceCollectionVoiceCommandCannotMutateTheActiveBillDirectly() {
+        val bill = Bill().add(BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM).confirmPrice(5_000L))
+        val command = VoiceBillingCommand.RecordBalancePayment(
+            2_000L,
+            com.svanamsofts.kiranichiti.billing.PaymentMode.UPI,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            applyConfirmedVoiceCommand(bill, command)
+        }
+        assertEquals(5_000L, bill.payablePaise)
+        assertEquals(5_000L, bill.lines.single().unitPricePaise)
+    }
+
     @Test fun balanceCollectionVoiceRequiresOneAmountAndOneExplicitReceivedMode() {
         assertEquals(
             VoiceBillingCommand.RecordBalancePayment(20_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.UPI),
