@@ -26,6 +26,14 @@ class BillTest {
         assertEquals(800L, amount(100))
     }
 
+    @Test fun subPaiseLiquidRateRoundsHalfUpToOnePaise() {
+        val line = BillLine(
+            name = "Sample oil", quantity = 1, unit = MeasureUnit.MILLILITRE,
+            rateUnitBasis = RateUnitBasis.PER_LITRE,
+        ).confirmPrice(500)
+        assertEquals(1L, line.amountPaise)
+    }
+
     @Test fun litreRateBasisIsRejectedForNonMillilitreUnits() {
         assertThrows(IllegalArgumentException::class.java) {
             BillLine(name = "Oil", quantity = 1, unit = MeasureUnit.LITRE, rateUnitBasis = RateUnitBasis.PER_LITRE)
