@@ -609,7 +609,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(line.name + if (line.lineId in pendingVoiceIds) " · CHECK" else "", Modifier.weight(1f).padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text("${line.quantity} ${line.unit.label}", Modifier.width(72.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-                                Text(line.unitPricePaise?.formatRupees() ?: "—", Modifier.width(68.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                                Text(line.unitPricePaise?.let { rate -> rate.formatRupees() + if (line.rateUnitBasis == RateUnitBasis.PER_KILOGRAM) "/kg" else "" } ?: "—", Modifier.width(68.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                                 Text(line.amountPaise?.formatRupees() ?: "—", Modifier.width(72.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -707,7 +707,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 Box {
                                     TextButton(onClick = { unitExpanded = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text(selectedUnit?.label ?: "Unit", maxLines = 1, softWrap = false) }
                                     DropdownMenu(expanded = unitExpanded, onDismissRequest = { unitExpanded = false }) {
-                                        MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; unitExpanded = false; rateFocusRequester.requestFocus() }) }
+                                        MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; if (unit != MeasureUnit.GRAM) selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; unitExpanded = false; rateFocusRequester.requestFocus() }) }
                                     }
                                 }
                             }
@@ -1181,7 +1181,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                     Box(Modifier.weight(1f)) {
                                         OutlinedButton(onClick = { catalogueUnitExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("${billingText(displayLanguage, "unit")}: ${catalogueUnit.label}") }
                                         DropdownMenu(expanded = catalogueUnitExpanded, onDismissRequest = { catalogueUnitExpanded = false }) {
-                                            MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { catalogueUnit = unit; catalogueUnitExpanded = false }) }
+                                            MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { catalogueUnit = unit; if (unit != MeasureUnit.GRAM) catalogueRateBasis = RateUnitBasis.PER_SELECTED_UNIT; catalogueUnitExpanded = false }) }
                                         }
                                     }
                                     OutlinedTextField(
