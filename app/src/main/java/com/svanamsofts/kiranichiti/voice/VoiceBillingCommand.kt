@@ -16,6 +16,7 @@ sealed interface VoiceBillingCommand {
         val lineTotalPaise: Long? = null,
     ) : VoiceBillingCommand
     data class SetPreviousQuantity(val quantity: Long) : VoiceBillingCommand
+    data class SetPreviousUnit(val unit: MeasureUnit) : VoiceBillingCommand
     data class SetPreviousRate(val ratePaise: Long) : VoiceBillingCommand
     data class SetPreviousLineTotal(val totalPaise: Long) : VoiceBillingCommand
     data object RemovePrevious : VoiceBillingCommand
@@ -63,6 +64,12 @@ object VoiceBillingCommandParser {
         val hasRestore = listOf("restore", "bring back", "वापस लाओ", "वापस जोड़ो", "ಮರಳಿ", "ಮತ್ತೆ ಸೇರಿಸು").any(text::contains)
         if (refersToPrevious && hasRemove) return VoiceBillingCommand.RemovePrevious
         if (refersToPrevious && hasRestore) return VoiceBillingCommand.RestorePrevious
+
+        if (refersToPrevious && listOf("unit", "measure", "इकाई", "ಘಟಕ", "ಮಾಪನ").any(text::contains)) {
+            val unit = findUnit(text)?.unit
+                ?: return VoiceBillingCommand.Clarify("Which unit should I use for the previous item?")
+            return VoiceBillingCommand.SetPreviousUnit(unit)
+        }
 
         if (refersToPrevious && listOf("rate", "price", "total", "amount", "दर", "ಬೆಲೆ", "ದರ", "ಒಟ್ಟು", "कुल").any(text::contains)) {
             val amount = findMarkedAmount(text)
@@ -197,6 +204,9 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandP
     is VoiceBillingCommand.SetPreviousQuantity -> bill.lines.lastOrNull()?.let {
         VoiceCommandPreview(command, "Change ${it.name} from ${it.quantity} to ${command.quantity} ${it.unit.label}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
+    is VoiceBillingCommand.SetPreviousUnit -> bill.lines.lastOrNull()?.let {
+        VoiceCommandPreview(command, "Change ${it.name} unit from ${it.unit.label} to ${command.unit.label}?")
+    } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
     is VoiceBillingCommand.SetPreviousRate -> bill.lines.lastOrNull()?.let {
         VoiceCommandPreview(command, "Set ${it.name} rate to ₹${java.math.BigDecimal.valueOf(command.ratePaise, 2).toPlainString()} per ${it.unit.label}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to price."), "There is no active previous item to price.")
@@ -224,6 +234,10 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill =
     is VoiceBillingCommand.SetPreviousQuantity -> {
         val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to change.")
         bill.replace(previous.copy(quantity = command.quantity))
+    }
+    is VoiceBillingCommand.SetPreviousUnit -> {
+        val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to change.")
+        bill.replace(previous.copy(unit = command.unit))
     }
     is VoiceBillingCommand.SetPreviousRate -> {
         val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to price.")
