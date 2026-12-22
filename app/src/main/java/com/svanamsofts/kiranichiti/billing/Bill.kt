@@ -40,6 +40,9 @@ data class BillLine(
         require(quantity > 0) { "Quantity must be positive" }
         require(unitPricePaise == null || unitPricePaise >= 0) { "Price cannot be negative" }
         require(lineTotalPaise == null || lineTotalPaise >= 0) { "Line total cannot be negative" }
+        require(rateUnitBasis != RateUnitBasis.PER_KILOGRAM || unit == MeasureUnit.GRAM) {
+            "Kilogram rate basis is only valid for gram quantities"
+        }
         when (priceBasis) {
             PriceBasis.UNIT_RATE -> {
                 require(lineTotalPaise == null) { "Unit-rate rows cannot also store a line total" }
