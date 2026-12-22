@@ -19,3 +19,4 @@ secrets.properties
 signing.properties
 app/src/main/assets/kannada-indicconformer/model.int8.onnx
 
+voice-device-results/

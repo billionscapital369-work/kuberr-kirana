@@ -106,3 +106,21 @@ Copy this table once per recognizer and display-language cell.
 ## 7. Evidence and privacy
 
 Keep raw command outputs, APK hash, model hashes, run tables and reviewer notes with the test run. Do not commit private audio, personal speech recordings, phone numbers, customer names, bills or identifiable speaker details. Publish only consented, de-identified transcripts and aggregate results. Until physical-device runs are completed and reviewed, all acoustic acceptance remains **NOT RUN**.
+
+
+## 8. Windows ADB evidence collector
+
+The repository includes `scripts/voice-device-session.ps1`. It captures local start/end snapshots from one authorized USB-connected phone and creates an `attempts.csv` template. It does not install or launch the app, toggle network settings, record audio, read microphone data, upload files, or collect bill/customer data.
+
+From the repository root in PowerShell:
+
+```powershell
+adb devices -l
+powershell -ExecutionPolicy Bypass -File .\scripts\voice-device-session.ps1 -RunLabel "kn-kannada-display" -BuildCommit "<tested-commit>" -ApkPath ".\app-debug.apk"
+```
+
+If more than one phone is connected, add `-Serial "<serial-from-adb-devices>"`. Run the script separately for each recognizer/display-language cell, for example Kannada recognizer + Kannada display, Kannada + Hindi display, and so on. Keep the same APK/device for a comparable matrix.
+
+The tool writes a timestamped folder under the ignored `voice-device-results/` directory. It captures device properties, app package/version dump, app memory, data storage, battery, thermal service, connectivity toggles, a one-shot process list, Hindi model-file presence, and Kannada model SHA-256 values. It also writes `run.json` and a blank `attempts.csv` with the fields needed for de-identified attempt results. If a model has not yet been prepared on that device, its model check may report missing files; record that fact rather than treating it as a pass.
+
+Before speaking, manually disable Wi-Fi and mobile data and verify the captured settings. The script deliberately does not change connectivity. During the session, follow Sections 2–5 above; this collector is evidence capture, not automatic speech scoring. Review the captured connectivity and model files before interpreting a run. Results remain on the PC and are ignored by Git. Never commit the generated folder or any identifiable speech/customer data.
