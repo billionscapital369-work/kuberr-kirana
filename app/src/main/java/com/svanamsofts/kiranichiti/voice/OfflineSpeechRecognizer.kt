@@ -17,6 +17,7 @@ enum class SpeechLanguage { HINDI, KANNADA, ENGLISH, MIXED_HI_EN, MIXED_HI_KN_EN
 object OfflineSpeechModels {
     const val HINDI_VOSK_ID = "vosk-hi-small-0.22"
     const val KANNADA_INDICCONFORMER_ID = "indicconformer-kn"
+    const val ENGLISH_VOSK_ID = "vosk-en-in-small-0.4"
 
     /** Shipped models can be available while remaining explicitly opt-in. */
     val all = listOf(
@@ -36,8 +37,8 @@ object OfflineSpeechModels {
             "MIT (AI4Bharat IndicConformer and export); Apache-2.0 sherpa-onnx runtime", true,
             "Kannada recognition remains experimental and accepts one bounded item utterance. Hindi Vosk is available as an alternate offline voice model.",
         ),
-        OfflineSpeechModel("vosk-en-in", "Indian English", setOf(SpeechLanguage.ENGLISH), null, null, "Apache-2.0", false,
-            "No English model is installed in this app."),
+        OfflineSpeechModel(ENGLISH_VOSK_ID, "Indian English (Vosk small)", setOf(SpeechLanguage.ENGLISH), null, null, "Apache-2.0", true,
+            "Compact Indian English model; shop-floor accuracy must be validated with local speakers and item names."),
         OfflineSpeechModel("hinglish", "Mixed Hindi and English", setOf(SpeechLanguage.HINDI, SpeechLanguage.ENGLISH, SpeechLanguage.MIXED_HI_EN), null, null, "Apache-2.0 source; repack review pending", false,
             "No Hindi-English model is installed; Kannada code-switching is not supported."),
     )
@@ -45,12 +46,13 @@ object OfflineSpeechModels {
     fun find(id: String): OfflineSpeechModel? = all.firstOrNull { it.id == id }
 }
 
-internal enum class OfflineSpeechBackend { HINDI_VOSK, KANNADA_SHERPA }
+internal enum class OfflineSpeechBackend { HINDI_VOSK, ENGLISH_VOSK, KANNADA_SHERPA }
 
 /** Model selection is explicit; Kannada never becomes the default or an implicit fallback. */
 internal object OfflineSpeechModelSelector {
     fun select(modelId: String, enableKannada: Boolean = false): OfflineSpeechBackend = when (modelId) {
         OfflineSpeechModels.HINDI_VOSK_ID -> OfflineSpeechBackend.HINDI_VOSK
+        OfflineSpeechModels.ENGLISH_VOSK_ID -> OfflineSpeechBackend.ENGLISH_VOSK
         OfflineSpeechModels.KANNADA_INDICCONFORMER_ID -> {
             check(enableKannada) { "Kannada recognition is experimental and must be explicitly selected." }
             OfflineSpeechBackend.KANNADA_SHERPA
