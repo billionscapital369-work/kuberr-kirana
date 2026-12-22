@@ -96,6 +96,21 @@ class BillingRepository(private val dao: BillingDao) {
         }
     }
 
+    suspend fun recordCreditCollection(
+        billId: String,
+        mode: PaymentMode,
+        amountPaise: Long,
+        details: String = "Balance payment received",
+    ): Long {
+        require(mode != PaymentMode.CREDIT) { "Select cash, UPI, or another received-payment mode." }
+        val now = System.currentTimeMillis()
+        return dao.recordCreditCollection(
+            billId,
+            PaymentEntity(UUID.randomUUID().toString(), billId, mode.name, amountPaise, null, now),
+            BillHistoryEntity(billId = billId, lineId = null, eventType = "CREDIT_PAYMENT_RECEIVED", details = details, occurredAt = now),
+        )
+    }
+
     suspend fun load(id: String): SavedBill? {
         val header = dao.bill(id) ?: return null
         val lines = dao.allItems(id).map { row ->
