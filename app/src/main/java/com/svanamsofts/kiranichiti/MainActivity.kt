@@ -609,7 +609,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(line.name + if (line.lineId in pendingVoiceIds) " · CHECK" else "", Modifier.weight(1f).padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text("${line.quantity} ${line.unit.label}", Modifier.width(72.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-                                Text(line.unitPricePaise?.let { rate -> rate.formatRupees() + if (line.rateUnitBasis == RateUnitBasis.PER_KILOGRAM) "/kg" else "" } ?: "—", Modifier.width(68.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                                Text(line.unitPricePaise?.let { rate -> rate.formatRupees() + when (line.rateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> "/kg"; RateUnitBasis.PER_LITRE -> "/L"; else -> "" } } ?: "—", Modifier.width(68.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                                 Text(line.amountPaise?.formatRupees() ?: "—", Modifier.width(72.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -650,7 +650,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             val q = quantity.toLongOrNull() ?: return@runCatching null
                             if (selectedUnit == null) return@runCatching null
                             val price = parseRupeesPaise(priceText) ?: return@runCatching null
-                            if (selectedUnit == MeasureUnit.GRAM && selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) java.math.BigDecimal.valueOf(q).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact().formatRupees() else Math.multiplyExact(q, price).formatRupees()
+                            if ((selectedUnit == MeasureUnit.GRAM && selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) || (selectedUnit == MeasureUnit.MILLILITRE && selectedRateUnitBasis == RateUnitBasis.PER_LITRE)) java.math.BigDecimal.valueOf(q).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact().formatRupees() else Math.multiplyExact(q, price).formatRupees()
                         }.getOrNull()
                         val catalogueMatches = if (itemName.isBlank()) emptyList() else catalogue
                             .filter { it.name.contains(itemName.trim(), ignoreCase = true) }
@@ -678,7 +678,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 ) {
                                     catalogueMatches.forEach { product ->
                                         DropdownMenuItem(
-                                            text = { Text("${product.name} · ${MeasureUnit.valueOf(product.unit).label} · ${product.defaultRatePaise.formatRupees()}${if (product.defaultRateBasis == RateUnitBasis.PER_KILOGRAM.name) "/kg" else ""}") },
+                                            text = { Text("${product.name} · ${MeasureUnit.valueOf(product.unit).label} · ${product.defaultRatePaise.formatRupees()}${when (product.defaultRateBasis) { RateUnitBasis.PER_KILOGRAM.name -> "/kg"; RateUnitBasis.PER_LITRE.name -> "/L"; else -> "" }}") },
                                             onClick = {
                                                 itemName = product.name
                                                 catalogueSuggestionsOpen = false
@@ -707,14 +707,14 @@ private fun BillingScreen(repository: BillingRepository) {
                                 Box {
                                     TextButton(onClick = { unitExpanded = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text(selectedUnit?.label ?: "Unit", maxLines = 1, softWrap = false) }
                                     DropdownMenu(expanded = unitExpanded, onDismissRequest = { unitExpanded = false }) {
-                                        MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; if (unit != MeasureUnit.GRAM) selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; unitExpanded = false; rateFocusRequester.requestFocus() }) }
+                                        MeasureUnit.entries.forEach { unit -> DropdownMenuItem(text = { Text(unit.label) }, onClick = { selectedUnit = unit; if (unit != MeasureUnit.GRAM && unit != MeasureUnit.MILLILITRE) selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; unitExpanded = false; rateFocusRequester.requestFocus() }) }
                                     }
                                 }
                             }
                             OutlinedTextField(
                                 value = priceText,
                                 onValueChange = { priceText = it },
-                                placeholder = { Text(if (selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) "₹/kg" else "₹/${selectedUnit?.label ?: "unit"}", maxLines = 1, softWrap = false) },
+                                placeholder = { Text(when (selectedRateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> "₹/kg"; RateUnitBasis.PER_LITRE -> "₹/L"; else -> "₹/${selectedUnit?.label ?: "unit"}" }, maxLines = 1, softWrap = false) },
                                 modifier = Modifier.width(68.dp).padding(start = 3.dp).border(if (activeCell == "rate") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(rateFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "rate" },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
@@ -722,15 +722,15 @@ private fun BillingScreen(repository: BillingRepository) {
                             )
                             Column(Modifier.width(72.dp).padding(start = 3.dp), horizontalAlignment = Alignment.End) {
                                 Text(amountPreview ?: "—", textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                                if (selectedUnit == MeasureUnit.GRAM) {
+                                if (selectedUnit == MeasureUnit.GRAM || selectedUnit == MeasureUnit.MILLILITRE) {
                                     var rateBasisMenu by remember { mutableStateOf(false) }
                                     Box {
                                         TextButton(onClick = { rateBasisMenu = true }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
-                                            Text(if (selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) "per kg" else "per g", maxLines = 1, softWrap = false)
+                                            Text(when (selectedRateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> "per kg"; RateUnitBasis.PER_LITRE -> "per L"; else -> if (selectedUnit == MeasureUnit.GRAM) "per g" else "per ml" }, maxLines = 1, softWrap = false)
                                         }
                                         DropdownMenu(expanded = rateBasisMenu, onDismissRequest = { rateBasisMenu = false }) {
                                             DropdownMenuItem(text = { Text("Rate per gram") }, onClick = { selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; rateBasisMenu = false })
-                                            DropdownMenuItem(text = { Text("Rate per kilogram") }, onClick = { selectedRateUnitBasis = RateUnitBasis.PER_KILOGRAM; rateBasisMenu = false })
+                                            DropdownMenuItem(text = { Text(if (selectedUnit == MeasureUnit.GRAM) "Rate per kilogram" else "Rate per litre") }, onClick = { selectedRateUnitBasis = if (selectedUnit == MeasureUnit.GRAM) RateUnitBasis.PER_KILOGRAM else RateUnitBasis.PER_LITRE; rateBasisMenu = false })
                                         }
                                     }
                                 }
@@ -1209,14 +1209,14 @@ private fun BillingScreen(repository: BillingRepository) {
                                         }
                                     }) { Text(billingText(displayLanguage, "save")) }
                                 }
-                                if (catalogueUnit == MeasureUnit.GRAM) {
+                                if (catalogueUnit == MeasureUnit.GRAM || catalogueUnit == MeasureUnit.MILLILITRE) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("Default rate basis", style = MaterialTheme.typography.bodySmall)
                                         Box {
-                                            TextButton(onClick = { catalogueRateBasisExpanded = true }) { Text(if (catalogueRateBasis == RateUnitBasis.PER_KILOGRAM) "₹/kg" else "₹/g") }
+                                            TextButton(onClick = { catalogueRateBasisExpanded = true }) { Text(when (catalogueRateBasis) { RateUnitBasis.PER_KILOGRAM -> "₹/kg"; RateUnitBasis.PER_LITRE -> "₹/L"; else -> if (catalogueUnit == MeasureUnit.GRAM) "₹/g" else "₹/ml" }) }
                                             DropdownMenu(expanded = catalogueRateBasisExpanded, onDismissRequest = { catalogueRateBasisExpanded = false }) {
                                                 DropdownMenuItem(text = { Text("₹/g") }, onClick = { catalogueRateBasis = RateUnitBasis.PER_SELECTED_UNIT; catalogueRateBasisExpanded = false })
-                                                DropdownMenuItem(text = { Text("₹/kg") }, onClick = { catalogueRateBasis = RateUnitBasis.PER_KILOGRAM; catalogueRateBasisExpanded = false })
+                                                DropdownMenuItem(text = { Text(if (catalogueUnit == MeasureUnit.GRAM) "₹/kg" else "₹/L") }, onClick = { catalogueRateBasis = if (catalogueUnit == MeasureUnit.GRAM) RateUnitBasis.PER_KILOGRAM else RateUnitBasis.PER_LITRE; catalogueRateBasisExpanded = false })
                                             }
                                         }
                                     }
@@ -1347,7 +1347,7 @@ private fun EditLineDialog(line: BillLine, onDismiss: () -> Unit, onSave: (BillL
             Column {
                 OutlinedTextField(name, { name = it }, label = { Text("Item wording") })
                 OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(price, { price = it }, label = { Text(if (line.priceBasis == PriceBasis.LINE_TOTAL) "Confirmed line total (₹); blank = required" else if (line.rateUnitBasis == RateUnitBasis.PER_KILOGRAM) "Confirmed rate (₹/kg); blank = required" else "Confirmed unit rate (₹); blank = required") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(price, { price = it }, label = { Text(if (line.priceBasis == PriceBasis.LINE_TOTAL) "Confirmed line total (₹); blank = required" else if (line.rateUnitBasis == RateUnitBasis.PER_KILOGRAM) "Confirmed rate (₹/kg); blank = required" else if (line.rateUnitBasis == RateUnitBasis.PER_LITRE) "Confirmed rate (₹/L); blank = required" else "Confirmed unit rate (₹); blank = required") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
