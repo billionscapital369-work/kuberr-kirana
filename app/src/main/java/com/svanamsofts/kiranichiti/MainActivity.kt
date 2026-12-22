@@ -1056,25 +1056,13 @@ private fun BillingScreen(repository: BillingRepository) {
                                 if (voiceProcessing) Text(billingText(displayLanguage, "processing"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                                 if (voiceTranscript.isNotBlank()) {
                                     Text(
-                                        "Live voice · $voiceTranscript",
+                                        "Recognized speech · $voiceTranscript",
                                         modifier = Modifier.fillMaxWidth(),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.secondary,
                                     )
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (activeQueuedVoiceResult != null) {
-                                        TextButton(onClick = { rejectQueuedResultHandler.value() }) {
-                                            Text("Reject result", maxLines = 1, softWrap = false, fontSize = 12.sp)
-                                        }
-                                    }
-                                    TextButton(
-                                        onClick = { voiceTranscript = ""; voicePreview = null; voiceMessage = null },
-                                        enabled = voiceTranscript.isNotBlank(),
-                                    ) {
-                                        Text("Clear", maxLines = 1, softWrap = false)
-                                    }
-                                }
                                 if (activeQueuedVoiceResult != null) {
                                                 queuedVoiceResults.replaceActiveTranscript(activeQueuedVoiceResult.captureId, voiceTranscript)
                                                 finalHandler.value(voiceTranscript, activeQueuedVoiceResult.captureId)
