@@ -276,15 +276,15 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selecte
             } },
     )
     is VoiceBillingCommand.SetPreviousQuantity -> {
-        val previous = if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous referenced item relative to the selected row.")
+        val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous referenced item relative to the selected row.")
         bill.replace(previous.copy(quantity = command.quantity))
     }
     is VoiceBillingCommand.SetPreviousUnit -> {
-        val previous = if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
+        val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
         bill.replace(previous.copy(unit = command.unit))
     }
     is VoiceBillingCommand.SetPreviousRate -> {
-        val previous = if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
+        val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
         bill.replace(previous.confirmPrice(command.ratePaise))
     }
     is VoiceBillingCommand.SetPreviousLineTotal -> {
