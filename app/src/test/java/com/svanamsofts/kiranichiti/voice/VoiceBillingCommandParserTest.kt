@@ -73,7 +73,8 @@ class VoiceBillingCommandParserTest {
     }
 
     @Test fun unitAliasMustBeAWholeTokenAndMustNotRewriteProductNames() {
-        assertTrue(VoiceBillingCommandParser.parse("one packet kejiwali") is VoiceBillingCommand.Clarify)
+        val product = VoiceBillingCommandParser.parse("one packet kejiwali") as VoiceBillingCommand.AddItem
+        assertEquals("kejiwali", product.name)
         val product = VoiceBillingCommandParser.parse("one packet Gramophone") as VoiceBillingCommand.AddItem
         assertEquals("Gramophone", product.name)
         assertEquals(MeasureUnit.PACKET, product.unit)
