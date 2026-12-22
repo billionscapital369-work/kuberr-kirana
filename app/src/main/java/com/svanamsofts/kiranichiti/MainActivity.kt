@@ -132,6 +132,7 @@ private fun BillingScreen(repository: BillingRepository) {
     var creditCollectionMode by remember { mutableStateOf(PaymentMode.CASH) }
     var creditCollectionBusy by remember { mutableStateOf(false) }
     var creditCollectionVoiceSummary by remember { mutableStateOf<String?>(null) }
+    var pendingBalanceVoicePermissionBillId by remember { mutableStateOf<String?>(null) }
     var catalogueName by remember { mutableStateOf("") }
     var catalogueRate by remember { mutableStateOf("") }
     var catalogueSearch by remember { mutableStateOf("") }
@@ -207,6 +208,7 @@ private fun BillingScreen(repository: BillingRepository) {
     }
     val cancelBalancePaymentVoiceCapture: () -> Unit = {
         balancePaymentCaptureTarget.cancel()
+        pendingBalanceVoicePermissionBillId = null
         captureGuard.invalidate()
         runCatching { voiceSession.cancelListening() }
         voiceListening = false
@@ -510,6 +512,29 @@ private fun BillingScreen(repository: BillingRepository) {
         if (granted) startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
             { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
         else { correctingLineId = null; captureGuard.invalidate(); voiceMessage = microphonePermissionDeniedMessage() }
+    }
+    val startBalancePaymentVoiceCapture: (com.svanamsofts.kiranichiti.database.BillEntity) -> Unit = { selected ->
+        voiceMessage = null
+        voiceTranscript = ""
+        creditCollectionVoiceSummary = null
+        balancePaymentCaptureTarget.cancel()
+        startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
+            { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false && creditCollectionBill?.id == selected.id },
+            { captureId ->
+                captureGuard.setActiveCapture(captureId)
+                balancePaymentCaptureTarget.begin(selected.id, captureId)
+            },
+            { correctingLineId = null; balancePaymentCaptureTarget.cancel() })
+    }
+    val balanceMicrophonePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val expectedBillId = pendingBalanceVoicePermissionBillId
+        pendingBalanceVoicePermissionBillId = null
+        val selected = creditCollectionBill
+        if (granted && selected != null && selected.id == expectedBillId) {
+            startBalancePaymentVoiceCapture(selected)
+        } else if (!granted && expectedBillId != null) {
+            voiceMessage = microphonePermissionDeniedMessage()
+        }
     }
 
     LaunchedEffect(openBills) {
@@ -1310,6 +1335,7 @@ private fun BillingScreen(repository: BillingRepository) {
                     cancelBalancePaymentVoiceCapture()
                     creditCollectionBill = null
                     creditCollectionVoiceSummary = null
+                    pendingBalanceVoicePermissionBillId = null
                     voiceTranscript = ""
                     voiceMessage = null
                 }
@@ -1333,18 +1359,11 @@ private fun BillingScreen(repository: BillingRepository) {
                                 voiceProcessing = stopped.isSuccess
                                 if (stopped.isFailure) voiceMessage = VoiceCaptureMessages.RECORDING_FAILED
                             } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                voiceMessage = null
-                                voiceTranscript = ""
-                                creditCollectionVoiceSummary = null
-                                balancePaymentCaptureTarget.cancel()
-                                startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
-                                    { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false && creditCollectionBill?.id == selected.id },
-                                    { captureId ->
-                                        captureGuard.setActiveCapture(captureId)
-                                        balancePaymentCaptureTarget.begin(selected.id, captureId)
-                                    },
-                                    { correctingLineId = null; balancePaymentCaptureTarget.cancel() })
-                            } else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                startBalancePaymentVoiceCapture(selected)
+                            } else {
+                                pendingBalanceVoicePermissionBillId = selected.id
+                                balanceMicrophonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         },
                     ) { Text(
                         when {
@@ -1403,6 +1422,7 @@ private fun BillingScreen(repository: BillingRepository) {
                 cancelBalancePaymentVoiceCapture()
                 creditCollectionBill = null
                 creditCollectionVoiceSummary = null
+                pendingBalanceVoicePermissionBillId = null
                 voiceTranscript = ""
                 voiceMessage = null
             }) { Text("Cancel") } },
