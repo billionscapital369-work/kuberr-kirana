@@ -4,6 +4,7 @@ import com.svanamsofts.kiranichiti.billing.Bill
 import com.svanamsofts.kiranichiti.billing.BillLine
 import com.svanamsofts.kiranichiti.billing.MeasureUnit
 import com.svanamsofts.kiranichiti.billing.PriceBasis
+import com.svanamsofts.kiranichiti.billing.RateUnitBasis
 import java.util.Locale
 
 sealed interface VoiceBillingCommand {
@@ -14,6 +15,7 @@ sealed interface VoiceBillingCommand {
         val transcript: String,
         val unitPricePaise: Long? = null,
         val lineTotalPaise: Long? = null,
+        val rateUnitBasis: RateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT,
     ) : VoiceBillingCommand
     data class AddItems(val items: List<AddItem>) : VoiceBillingCommand
     data class SetPreviousQuantity(val quantity: Long, val reference: VoiceItemReference = VoiceItemReference.PREVIOUS) : VoiceBillingCommand
@@ -123,6 +125,15 @@ object VoiceBillingCommandParser {
             return VoiceBillingCommand.Clarify("I could not confidently identify the quantity. Please repeat or correct it.")
         val amount = findMarkedAmount(text)
         if (amount?.paise == null && amount != null) return VoiceBillingCommand.Clarify("I heard a rate or total but could not confidently identify its amount. Enter the amount in the Rate cell.")
+        val rateBasisMatch = findExplicitRateBasis(text)
+        val rateUnitBasis = rateBasisMatch?.let { match ->
+            when {
+                match.basis == RateUnitBasis.PER_KILOGRAM && unitMatch.unit == MeasureUnit.GRAM -> match.basis
+                match.basis == RateUnitBasis.PER_LITRE && unitMatch.unit == MeasureUnit.MILLILITRE -> match.basis
+                (match.basis == RateUnitBasis.PER_KILOGRAM && unitMatch.unit == MeasureUnit.KILOGRAM) || (match.basis == RateUnitBasis.PER_LITRE && unitMatch.unit == MeasureUnit.LITRE) -> RateUnitBasis.PER_SELECTED_UNIT
+                else -> return VoiceBillingCommand.Clarify("The spoken rate basis does not match the item's unit. Use grams with per-kilogram, or millilitres with per-litre.")
+            }
+        } ?: RateUnitBasis.PER_SELECTED_UNIT
         var lineTotalPaise: Long? = null
         val pricePaise = amount?.let { found ->
             val amountPaise = found.paise
@@ -138,6 +149,7 @@ object VoiceBillingCommandParser {
         var name = source
         val removableRanges = mutableListOf(quantityMatch.start to quantityMatch.end, unitMatch.start to unitMatch.end)
         amount?.let { removableRanges += it.markerStart to it.markerEnd; removableRanges += it.start to it.end }
+        rateBasisMatch?.let { removableRanges += it.start to it.end }
         removableRanges
             .sortedByDescending { it.first }
             .forEach { (tokenStart, tokenEnd) -> name = name.replaceRange(tokenStart, tokenEnd, " ") }
@@ -146,7 +158,26 @@ object VoiceBillingCommandParser {
         name = name.replace(Regex("\\s+"), " ")
             .trim { it.isWhitespace() || it in ".,;:!?\"'" }
         if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
-        return VoiceBillingCommand.AddItem(name, quantityMatch.value, unitMatch.unit, transcript.trim(), pricePaise, lineTotalPaise)
+        return VoiceBillingCommand.AddItem(name, quantityMatch.value, unitMatch.unit, transcript.trim(), pricePaise, lineTotalPaise, rateUnitBasis)
+    }
+
+    private data class RateBasisMatch(val basis: RateUnitBasis, val start: Int, val end: Int)
+
+    /** Only explicit spoken basis phrases alter the default unit-rate interpretation. */
+    private fun findExplicitRateBasis(text: String): RateBasisMatch? {
+        val phrases = listOf(
+            RateUnitBasis.PER_KILOGRAM to listOf("per\s+kilograms?", "per\s+kilos?", "per\s+kg", "प्रति\s*किलो", "ಪ್ರತಿ\s*ಕೆಜಿ", "ಪ್ರತಿ\s*ಕಿಲೋ"),
+            RateUnitBasis.PER_LITRE to listOf("per\s+litres?", "per\s+liters?", "per\s+l", "प्रति\s*लीटर", "ಪ್ರತಿ\s*ಲೀಟರ್", "ಪ್ರತಿ\s*ಲಿಟರ್"),
+        )
+        val matches = phrases.flatMap { (basis, patterns) ->
+            patterns.mapNotNull { pattern ->
+                Regex("(?<![\p{L}])(?:$pattern)(?![\p{L}])", RegexOption.IGNORE_CASE)
+                    .find(text)?.let { RateBasisMatch(basis, it.range.first, it.range.last + 1) }
+            }
+        }
+        if (matches.isEmpty()) return null
+        val first = matches.minBy { it.start }
+        return first.takeIf { matches.all { it.basis == first.basis } }
     }
 
     private data class RegionalWeightExpression(val grams: Long, val start: Int, val end: Int)
