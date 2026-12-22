@@ -157,11 +157,11 @@ object VoiceBillingCommandParser {
      */
     private fun findKannadaWeightExpression(text: String): RegionalWeightExpression? {
         val expressions = listOf(
-            125L to listOf("ಅರ್ಧ\s*ಪಾವು\s*ಕಿಲೋ", "ಅರ್ಧ\s*ಪಾವುಕಿಲೋ", "ardha\s*pav\s*kilo", "ardha\s*pavkilo"),
-            1500L to listOf("ಒಂದೂವರೆ\s*(?:ಕೆಜಿ|ಕಿಲೋ|ಕಿಲೋಗ್ರಾಂ)", "ಒಂದೂವರೆಕೆಜಿ", "onduvare\s*(?:keji|kilo)", "ondovare\s*(?:keji|kilo)", "ondavare\s*(?:keji|kilo)"),
-            500L to listOf("ಅರ್ಧ\s*(?:ಕೆಜಿ|ಕಿಲೋ|ಕಿಲೋಗ್ರಾಂ)", "ಅರ್ಧಕೆಜಿ", "ardha\s*(?:keji|kilo)"),
-            250L to listOf("ಪಾವು\s*ಕಿಲೋ", "ಪಾವ್\s*ಕಿಲೋ", "pav\s*kilo", "pavkilo"),
-            100L to listOf("ಒಂದು\s*ಪಾವು", "ಒಂದುಪಾವು", "ಒಂದು\s*ಪಾವ್", "ondu\s*pavu?", "ond\s*pavu?"),
+            125L to listOf("ಅರ್ಧ\\s*ಪಾವು\\s*ಕಿಲೋ", "ಅರ್ಧ\\s*ಪಾವುಕಿಲೋ", "ardha\\s*pav\\s*kilo", "ardha\\s*pavkilo"),
+            1500L to listOf("ಒಂದೂವರೆ\\s*(?:ಕೆಜಿ|ಕಿಲೋ|ಕಿಲೋಗ್ರಾಂ)", "ಒಂದೂವರೆಕೆಜಿ", "onduvare\\s*(?:keji|kilo)", "ondovare\\s*(?:keji|kilo)", "ondavare\\s*(?:keji|kilo)"),
+            500L to listOf("ಅರ್ಧ\\s*(?:ಕೆಜಿ|ಕಿಲೋ|ಕಿಲೋಗ್ರಾಂ)", "ಅರ್ಧಕೆಜಿ", "ardha\\s*(?:keji|kilo)"),
+            250L to listOf("ಪಾವು\\s*ಕಿಲೋ", "ಪಾವ್\\s*ಕಿಲೋ", "pav\\s*kilo", "pavkilo"),
+            100L to listOf("ಒಂದು\\s*ಪಾವು", "ಒಂದುಪಾವು", "ಒಂದು\\s*ಪಾವ್", "ondu\\s*pavu?", "ond\\s*pavu?"),
         )
         return expressions.asSequence().flatMap { (grams, patterns) ->
             patterns.asSequence().mapNotNull { pattern ->
@@ -192,7 +192,7 @@ object VoiceBillingCommandParser {
         }
         listOf("rate", "price", "total", "amount", "ಬೆಲೆ", "ದರ", "ಒಟ್ಟು", "ರೂಪಾಯಿ", "rupees", "rupee", "ಒಂದು", "ಕೊಡಿ", "ಕೊಡು", "ಹಾಕಿ", "ಹಾಕು")
             .forEach { name = name.replace(wholeWord(it), " ") }
-        name = name.replace(Regex("\\s+"), " ").trim { it.isWhitespace() || it in ".,;:!?\"'" }
+        name = name.replace(Regex("\\\s+"), " ").trim { it.isWhitespace() || it in ".,;:!?\"'" }
         if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
         return VoiceBillingCommand.AddItem(name, expression.grams, MeasureUnit.GRAM, transcript.trim(), pricePaise, lineTotalPaise)
     }
