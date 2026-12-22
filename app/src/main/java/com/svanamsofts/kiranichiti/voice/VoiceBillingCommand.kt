@@ -443,7 +443,14 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selecte
     }
     is VoiceBillingCommand.SetPreviousUnit -> {
         val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous referenced item relative to the selected row.")
-        bill.replace(previous.copy(unit = command.unit))
+        // A unit correction keeps the seller-confirmed price value, but a
+        // per-kg/per-litre basis is valid only while the row is in g/ml.
+        val safeBasis = when {
+            previous.rateUnitBasis == RateUnitBasis.PER_KILOGRAM && command.unit != MeasureUnit.GRAM -> RateUnitBasis.PER_SELECTED_UNIT
+            previous.rateUnitBasis == RateUnitBasis.PER_LITRE && command.unit != MeasureUnit.MILLILITRE -> RateUnitBasis.PER_SELECTED_UNIT
+            else -> previous.rateUnitBasis
+        }
+        bill.replace(previous.copy(unit = command.unit, rateUnitBasis = safeBasis))
     }
     is VoiceBillingCommand.SetPreviousRate -> {
         val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
