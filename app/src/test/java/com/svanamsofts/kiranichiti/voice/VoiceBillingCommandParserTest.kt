@@ -561,4 +561,16 @@ class VoiceBillingCommandParserTest {
         assertTrue(VoiceBillingCommandParser.parse("one kg rice, two kg wheat, one packet tea, one litre oil, one piece soap, one packet salt") is VoiceBillingCommand.Clarify)
         assertTrue(VoiceBillingCommandParser.parse("one kg rice,, one packet tea") is VoiceBillingCommand.Clarify)
     }
+    @Test fun unitOnlyRecoveryAcceptsExactRegionalAliasesAndRejectsProductNames() {
+        assertEquals(MeasureUnit.KILOGRAM, VoiceBillingCommandParser.parseUnitOnly("kg"))
+        assertEquals(MeasureUnit.KILOGRAM, VoiceBillingCommandParser.parseUnitOnly("keji"))
+        assertEquals(MeasureUnit.KILOGRAM, VoiceBillingCommandParser.parseUnitOnly("ಕಿಲೋ"))
+        assertEquals(MeasureUnit.KILOGRAM, VoiceBillingCommandParser.parseUnitOnly("केजी"))
+        assertEquals(MeasureUnit.PACKET, VoiceBillingCommandParser.parseUnitOnly("ಪ್ಯಾಕೆಟ್ಟು"))
+        assertEquals(MeasureUnit.LITRE, VoiceBillingCommandParser.parseUnitOnly("litru"))
+        assertNull(VoiceBillingCommandParser.parseUnitOnly("Gramophone"))
+        assertNull(VoiceBillingCommandParser.parseUnitOnly("kg rice"))
+        assertNull(VoiceBillingCommandParser.parseUnitOnly("maybe kilo"))
+    }
+
 }
