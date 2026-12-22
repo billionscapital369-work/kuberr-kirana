@@ -52,6 +52,7 @@ import com.svanamsofts.kiranichiti.voice.OfflineSpeechRecognizer
 import com.svanamsofts.kiranichiti.voice.OfflineSpeechModels
 import com.svanamsofts.kiranichiti.voice.OfflineSpeechRecognizerFactory
 import com.svanamsofts.kiranichiti.voice.RecognitionCaptureGuard
+import com.svanamsofts.kiranichiti.voice.BalancePaymentCaptureTargetGuard
 import com.svanamsofts.kiranichiti.voice.dispatchRetainedVoiceResult
 import com.svanamsofts.kiranichiti.voice.VoiceAdditionHistory
 import com.svanamsofts.kiranichiti.voice.VoiceBillingCommand
@@ -157,6 +158,7 @@ private fun BillingScreen(repository: BillingRepository) {
     var correctingLineId by remember { mutableStateOf<String?>(null) }
     var selectedBillLineId by remember { mutableStateOf<String?>(null) }
     val captureGuard = remember { RecognitionCaptureGuard() }
+    val balancePaymentCaptureTarget = remember { BalancePaymentCaptureTargetGuard() }
     val finalHandler = remember { mutableStateOf<(String, Long?) -> Unit>({ _, _ -> }) }
     val voiceSession = remember(context, selectedVoiceModelId) {
         OfflineSpeechRecognizerFactory.create(
@@ -202,6 +204,14 @@ private fun BillingScreen(repository: BillingRepository) {
                 }
             }
         })
+    }
+    val cancelBalancePaymentVoiceCapture: () -> Unit = {
+        balancePaymentCaptureTarget.cancel()
+        captureGuard.invalidate()
+        runCatching { voiceSession.cancelListening() }
+        voiceListening = false
+        voicePreparing = false
+        voiceProcessing = false
     }
     LaunchedEffect(displayLanguage) {
         appPreferences.edit().putString("display-language", displayLanguage.preferenceValue).apply()
@@ -324,9 +334,11 @@ private fun BillingScreen(repository: BillingRepository) {
         when (val command = VoiceBillingCommandParser.parse(text)) {
                 is VoiceBillingCommand.RecordBalancePayment -> {
                     val selected = creditCollectionBill
-                    if (selected == null) {
-                        voiceMessage = "Select a completed bill with an outstanding balance in History first. No payment was recorded."
+                    if (selected == null || !balancePaymentCaptureTarget.accepts(selected.id, captureId)) {
+                        balancePaymentCaptureTarget.cancel()
+                        voiceMessage = "This voice result no longer belongs to the open bill. Reopen the bill and record the amount again. No payment was recorded."
                     } else if (command.amountPaise > selected.balanceDuePaise) {
+                        balancePaymentCaptureTarget.finish(selected.id, captureId)
                         creditCollectionVoiceSummary = "Amount exceeds the outstanding balance. Nothing was recorded."
                         voiceMessage = "The spoken amount exceeds this bill's outstanding balance. Correct the amount; nothing was recorded."
                     } else {
@@ -335,6 +347,7 @@ private fun BillingScreen(repository: BillingRepository) {
                         val remaining = selected.balanceDuePaise - command.amountPaise
                         creditCollectionVoiceSummary = "Voice proposal · ${command.mode.name}: ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()} · Remaining after confirmation: ₹${java.math.BigDecimal.valueOf(remaining, 2).toPlainString()}."
                         voiceMessage = "Review the voice-entered balance collection, then press Confirm received. No money was recorded yet."
+                        balancePaymentCaptureTarget.finish(selected.id, captureId)
                     }
                     captureGuard.invalidate()
                     voiceSession.cancelListening()
@@ -1292,11 +1305,22 @@ private fun BillingScreen(repository: BillingRepository) {
 
     creditCollectionBill?.let { selected ->
         AlertDialog(
-            onDismissRequest = { if (!creditCollectionBusy) creditCollectionBill = null },
+            onDismissRequest = {
+                if (!creditCollectionBusy) {
+                    cancelBalancePaymentVoiceCapture()
+                    creditCollectionBill = null
+                    creditCollectionVoiceSummary = null
+                    voiceTranscript = ""
+                    voiceMessage = null
+                }
+            },
             title = { Text("Receive balance · ${selected.billNumber}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Outstanding: ${selected.balanceDuePaise.formatRupees()}")
+                    if (voicePreparing) Text("Preparing the offline recognizer…", style = MaterialTheme.typography.bodySmall)
+                    else if (voiceListening) Text("Listening on this device. Tap Stop voice when finished.", style = MaterialTheme.typography.bodySmall)
+                    else if (voiceProcessing) Text("Processing speech on this device…", style = MaterialTheme.typography.bodySmall)
                     creditCollectionVoiceSummary?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
                     if (voiceTranscript.isNotBlank()) Text("Heard: $voiceTranscript", style = MaterialTheme.typography.bodySmall)
                     voiceMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -1311,19 +1335,42 @@ private fun BillingScreen(repository: BillingRepository) {
                             } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                 voiceMessage = null
                                 voiceTranscript = ""
+                                creditCollectionVoiceSummary = null
+                                balancePaymentCaptureTarget.cancel()
                                 startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
-                                    { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
+                                    { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false && creditCollectionBill?.id == selected.id },
+                                    { captureId ->
+                                        captureGuard.setActiveCapture(captureId)
+                                        balancePaymentCaptureTarget.begin(selected.id, captureId)
+                                    },
+                                    { correctingLineId = null; balancePaymentCaptureTarget.cancel() })
                             } else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
-                    ) { Text(if (voiceListening) "Stop voice" else "Speak amount + payment mode", maxLines = 1, softWrap = false) }
+                    ) { Text(
+                        when {
+                            voiceListening -> "Stop voice"
+                            voicePreparing -> "Preparing…"
+                            voiceProcessing -> "Processing…"
+                            else -> "Speak amount + payment mode"
+                        },
+                        maxLines = 1, softWrap = false,
+                    ) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(PaymentMode.CASH, PaymentMode.UPI, PaymentMode.OTHER).forEach { candidate ->
-                            FilterChip(selected = creditCollectionMode == candidate, onClick = { creditCollectionMode = candidate; creditCollectionVoiceSummary = null }, label = { Text(candidate.name) })
+                            FilterChip(selected = creditCollectionMode == candidate, onClick = {
+                                if (voiceListening || voicePreparing || voiceProcessing) cancelBalancePaymentVoiceCapture()
+                                creditCollectionMode = candidate
+                                creditCollectionVoiceSummary = null
+                            }, label = { Text(candidate.name) })
                         }
                     }
                     OutlinedTextField(
                         value = creditCollectionAmount,
-                        onValueChange = { creditCollectionAmount = it; creditCollectionVoiceSummary = null },
+                        onValueChange = {
+                            if (voiceListening || voicePreparing || voiceProcessing) cancelBalancePaymentVoiceCapture()
+                            creditCollectionAmount = it
+                            creditCollectionVoiceSummary = null
+                        },
                         label = { Text("Amount actually received (₹)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -1352,7 +1399,13 @@ private fun BillingScreen(repository: BillingRepository) {
                     }
                 }) { Text(if (creditCollectionBusy) "Saving…" else "Confirm received") }
             },
-            dismissButton = { TextButton(enabled = !creditCollectionBusy, onClick = { creditCollectionBill = null; creditCollectionVoiceSummary = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !creditCollectionBusy, onClick = {
+                cancelBalancePaymentVoiceCapture()
+                creditCollectionBill = null
+                creditCollectionVoiceSummary = null
+                voiceTranscript = ""
+                voiceMessage = null
+            }) { Text("Cancel") } },
         )
     }
 
