@@ -1298,6 +1298,8 @@ private fun BillingScreen(repository: BillingRepository) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Outstanding: ${selected.balanceDuePaise.formatRupees()}")
                     creditCollectionVoiceSummary?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
+                    if (voiceTranscript.isNotBlank()) Text("Heard: $voiceTranscript", style = MaterialTheme.typography.bodySmall)
+                    voiceMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     OutlinedButton(
                         enabled = !voicePreparing && !voiceProcessing && !creditCollectionBusy,
                         onClick = {
@@ -1316,12 +1318,12 @@ private fun BillingScreen(repository: BillingRepository) {
                     ) { Text(if (voiceListening) "Stop voice" else "Speak amount + payment mode", maxLines = 1, softWrap = false) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(PaymentMode.CASH, PaymentMode.UPI, PaymentMode.OTHER).forEach { candidate ->
-                            FilterChip(selected = creditCollectionMode == candidate, onClick = { creditCollectionMode = candidate }, label = { Text(candidate.name) })
+                            FilterChip(selected = creditCollectionMode == candidate, onClick = { creditCollectionMode = candidate; creditCollectionVoiceSummary = null }, label = { Text(candidate.name) })
                         }
                     }
                     OutlinedTextField(
                         value = creditCollectionAmount,
-                        onValueChange = { creditCollectionAmount = it },
+                        onValueChange = { creditCollectionAmount = it; creditCollectionVoiceSummary = null },
                         label = { Text("Amount actually received (₹)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
