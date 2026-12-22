@@ -86,7 +86,7 @@ private fun Bill.requireReceiptTotalPaise(): Long = payablePaise ?: run {
 
 fun Receipt.toText(columns: Int): String {
     require(columns in 24..64)
-    require(items.isNotEmpty()) { "Add an item before creating a receipt." }
+    require(items.isNotEmpty()) { "Add an item before creating the receipt." }
     require(discountPaise >= 0 && discountPaise <= subtotalPaise) { "Receipt discount is invalid." }
     val itemSubtotal = items.fold(0L) { subtotal, item ->
         val lineAmount = item.amountPaise

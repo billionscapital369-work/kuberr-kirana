@@ -841,7 +841,7 @@ class VoiceBillingCommandParserTest {
             VoiceBillingCommandParser.parse("ढाई सौ रुपये UPI मिले"),
         )
         assertEquals(
-            VoiceBillingCommand.RecordBalancePayment(12_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.UPI),
+            VoiceBillingCommand.RecordBalancePayment(120_000L, com.svanamsofts.kiranichiti.billing.PaymentMode.UPI),
             VoiceBillingCommandParser.parse("ondu savira eradu nooru UPI bandide"),
         )
         assertEquals(
