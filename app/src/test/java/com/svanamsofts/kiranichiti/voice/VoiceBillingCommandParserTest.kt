@@ -725,4 +725,74 @@ class VoiceBillingCommandParserTest {
         assertEquals(8_000L, parsed.lineTotalPaise)
     }
 
+
+    @Test fun explicitBillDiscountParsesAndNeverAliasesItemRateOrLineTotal() {
+        assertEquals(VoiceBillingCommand.SetBillDiscount(550L), VoiceBillingCommandParser.parse("bill discount 5.50"))
+        assertEquals(VoiceBillingCommand.SetBillDiscount(500L), VoiceBillingCommandParser.parse("discount on bill 5"))
+        assertEquals(VoiceBillingCommand.SetBillDiscount(500L), VoiceBillingCommandParser.parse("बिल पर छूट 5"))
+        assertEquals(VoiceBillingCommand.SetBillDiscount(500L), VoiceBillingCommandParser.parse("ಬಿಲ್ ರಿಯಾಯಿತಿ 5"))
+        assertTrue(VoiceBillingCommandParser.parse("bill discount") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("discount 5") is VoiceBillingCommand.Clarify)
+        assertEquals(VoiceBillingCommand.SetPreviousLineTotal(11_000L), VoiceBillingCommandParser.parse("previous item total 110"))
+        assertEquals(VoiceBillingCommand.SetPreviousRate(5_500L), VoiceBillingCommandParser.parse("previous item rate 55"))
+    }
+
+    @Test fun explicitBillAdjustmentSupportsSignedAmountsAndSeparateParsing() {
+        assertEquals(VoiceBillingCommand.SetBillAdjustment(250L), VoiceBillingCommandParser.parse("bill adjustment 2.50"))
+        assertEquals(VoiceBillingCommand.SetBillAdjustment(-500L), VoiceBillingCommandParser.parse("bill adjustment -5"))
+        assertEquals(VoiceBillingCommand.SetBillAdjustment(-250L), VoiceBillingCommandParser.parse("ಬಿಲ್ ಹೊಂದಾಣಿಕೆ -2.50"))
+        assertTrue(VoiceBillingCommandParser.parse("bill adjustment") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("bill discount 5 and bill adjustment 2") is VoiceBillingCommand.Clarify)
+    }
+
+    @Test fun billDiscountPreviewAndConfirmationChangeOnlyBillDiscount() {
+        val item = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM).confirmPrice(10_000L)
+        val bill = Bill().add(item)
+        val command = VoiceBillingCommand.SetBillDiscount(1_000L)
+        val preview = previewVoiceCommand(bill, command)
+        assertTrue(preview.summary.contains("current payable ₹100.00"))
+        assertTrue(preview.summary.contains("proposed payable ₹90.00"))
+        val changed = applyConfirmedVoiceCommand(bill, command, confirmedTargetBillId = preview.targetBillId)
+        assertEquals(1_000L, changed.discountPaise)
+        assertEquals(0L, changed.adjustmentPaise)
+        assertEquals(10_000L, changed.subtotalPaise)
+        assertEquals(9_000L, changed.payablePaise)
+        assertEquals(item.lineId, changed.lines.single().lineId)
+        assertEquals(10_000L, changed.lines.single().unitPricePaise)
+    }
+
+    @Test fun billAdjustmentPreviewAndConfirmationDoNotRewriteItemPricing() {
+        val item = BillLine(name = "Oil", quantity = 1, unit = MeasureUnit.LITRE).confirmPrice(10_000L)
+        val bill = Bill().add(item).applyDiscount(500L)
+        val command = VoiceBillingCommand.SetBillAdjustment(-250L)
+        val preview = previewVoiceCommand(bill, command)
+        assertTrue(preview.summary.contains("proposed payable ₹92.50"))
+        val changed = applyConfirmedVoiceCommand(bill, command, confirmedTargetBillId = preview.targetBillId)
+        assertEquals(500L, changed.discountPaise)
+        assertEquals(-250L, changed.adjustmentPaise)
+        assertEquals(9_250L, changed.payablePaise)
+        assertEquals(10_000L, changed.lines.single().unitPricePaise)
+        assertEquals(item.lineId, changed.lines.single().lineId)
+    }
+
+    @Test fun billLevelVoiceChangesRejectUnpricedRowsInvalidAmountsAndStalePreviews() {
+        val unpriced = Bill().add(BillLine(name = "Tea", quantity = 1, unit = MeasureUnit.PACKET))
+        assertTrue(previewVoiceCommand(unpriced, VoiceBillingCommand.SetBillDiscount(100L)).command is VoiceBillingCommand.Clarify)
+        assertTrue(previewVoiceCommand(unpriced, VoiceBillingCommand.SetBillAdjustment(100L)).command is VoiceBillingCommand.Clarify)
+
+        val item = BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM).confirmPrice(10_000L)
+        val bill = Bill().add(item)
+        assertTrue(previewVoiceCommand(bill, VoiceBillingCommand.SetBillDiscount(10_001L)).command is VoiceBillingCommand.Clarify)
+        assertTrue(previewVoiceCommand(bill, VoiceBillingCommand.SetBillAdjustment(-10_001L)).command is VoiceBillingCommand.Clarify)
+
+        val command = VoiceBillingCommand.SetBillDiscount(500L)
+        val preview = previewVoiceCommand(bill, command)
+        val changedAfterPreview = bill.replace(item.copy(quantity = 2))
+        assertTrue(runCatching {
+            applyConfirmedVoiceCommand(changedAfterPreview, command, confirmedTargetBillId = preview.targetBillId)
+        }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(0L, changedAfterPreview.discountPaise)
+        assertEquals(2L, changedAfterPreview.lines.single().quantity)
+    }
+
 }
