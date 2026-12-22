@@ -39,6 +39,7 @@ dependencies {
     implementation("com.alphacephei:vosk-android:0.3.70")
     // Local, checksum-pinned offline runtime; Kannada remains an explicit experimental opt-in.
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     kapt("androidx.room:room-compiler:2.8.5")
