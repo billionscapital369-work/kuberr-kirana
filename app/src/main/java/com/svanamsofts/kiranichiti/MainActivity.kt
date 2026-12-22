@@ -497,7 +497,8 @@ private fun BillingScreen(repository: BillingRepository) {
                                 }
                             }
                         }
-                    }                    if (correctingLineId == null && activeCell == "rate") {
+                    }
+                    if (correctingLineId == null && activeCell == "rate") {
                         val amountText = text.replace("₹", " ").replace(
                             Regex("(?i)(rate|price|rupees?|रुपये|रुपया|रुपए|ರೂಪಾಯಿ)"), " ",
                         ).trim()
@@ -1495,7 +1496,8 @@ private fun BillingScreen(repository: BillingRepository) {
                                 creditCollectionVoiceSummary = null
                             }, label = { Text(candidate.name) })
                         }
-                    }                    OutlinedTextField(
+                    }
+                    OutlinedTextField(
                         value = creditCollectionAmount,
                         onValueChange = {
                             if (voiceListening || voicePreparing || voiceProcessing) cancelBalancePaymentVoiceCapture()
