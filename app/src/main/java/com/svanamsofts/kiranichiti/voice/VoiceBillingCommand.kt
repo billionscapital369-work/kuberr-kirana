@@ -78,6 +78,7 @@ object VoiceBillingCommandParser {
         val source = normalizeDigits(transcript).trim()
         val text = source.lowercase(Locale.ROOT)
         if (text.isBlank()) return VoiceBillingCommand.Clarify("I could not hear words. Retry or enter the item manually.")
+        findKannadaWeightExpression(text)?.let { return parseKannadaWeightItem(source, transcript, it) }
         val fractionalQuantity = Regex("\\d+[.,]\\d+|(?<![\\p{L}])(डेढ़|ढाई|आधा|अर्धा|ಅರ್ಧ)(?![\\p{L}])")
         if (fractionalQuantity.containsMatchIn(text) && findUnit(text) != null) {
             return VoiceBillingCommand.Clarify("Fractional quantities are not supported yet. Edit the item manually or enter a whole quantity.")
@@ -146,6 +147,54 @@ object VoiceBillingCommandParser {
             .trim { it.isWhitespace() || it in ".,;:!?\"'" }
         if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
         return VoiceBillingCommand.AddItem(name, quantityMatch.value, unitMatch.unit, transcript.trim(), pricePaise, lineTotalPaise)
+    }
+
+    private data class RegionalWeightExpression(val grams: Long, val start: Int, val end: Int)
+
+    /**
+     * Local Vijayapura shop speech. Paavu kilo = 250 g; ardha paavu kilo = 125 g;
+     * one paavu = 100 g. Store whole grams to avoid fractional rounding.
+     */
+    private fun findKannadaWeightExpression(text: String): RegionalWeightExpression? {
+        val expressions = listOf(
+            125L to listOf("ಅರ್ಧ\s*ಪಾವು\s*ಕಿಲೋ", "ಅರ್ಧ\s*ಪಾವುಕಿಲೋ", "ardha\s*pav\s*kilo", "ardha\s*pavkilo"),
+            1500L to listOf("ಒಂದೂವರೆ\s*(?:ಕೆಜಿ|ಕಿಲೋ|ಕಿಲೋಗ್ರಾಂ)", "ಒಂದೂವರೆಕೆಜಿ", "onduvare\s*(?:keji|kilo)", "ondovare\s*(?:keji|kilo)", "ondavare\s*(?:keji|kilo)"),
+            500L to listOf("ಅರ್ಧ\s*(?:ಕೆಜಿ|ಕಿಲೋ|ಕಿಲೋಗ್ರಾಂ)", "ಅರ್ಧಕೆಜಿ", "ardha\s*(?:keji|kilo)"),
+            250L to listOf("ಪಾವು\s*ಕಿಲೋ", "ಪಾವ್\s*ಕಿಲೋ", "pav\s*kilo", "pavkilo"),
+            100L to listOf("ಒಂದು\s*ಪಾವು", "ಒಂದುಪಾವು", "ಒಂದು\s*ಪಾವ್", "ondu\s*pavu?", "ond\s*pavu?"),
+        )
+        return expressions.asSequence().flatMap { (grams, patterns) ->
+            patterns.asSequence().mapNotNull { pattern ->
+                Regex("(?<![\\p{L}])(?:$pattern)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+                    .find(text)?.let { RegionalWeightExpression(grams, it.range.first, it.range.last + 1) }
+            }
+        }.minWithOrNull(compareBy<RegionalWeightExpression> { it.start }.thenByDescending { it.end - it.start })
+    }
+
+    private fun parseKannadaWeightItem(
+        source: String,
+        transcript: String,
+        expression: RegionalWeightExpression,
+    ): VoiceBillingCommand {
+        val amount = findMarkedAmount(source.lowercase(Locale.ROOT))
+        if (amount?.paise == null && amount != null) {
+            return VoiceBillingCommand.Clarify("I heard a rate or total but could not confidently identify its amount. Enter the amount in the Rate cell.")
+        }
+        var lineTotalPaise: Long? = null
+        val pricePaise = amount?.let {
+            if (it.isTotal) { lineTotalPaise = it.paise; null } else it.paise
+        }
+        var name = source
+        val ranges = mutableListOf(expression.start to expression.end)
+        amount?.let { ranges += it.markerStart to it.markerEnd; ranges += it.start to it.end }
+        ranges.sortedByDescending { it.first }.forEach { (start, end) ->
+            name = name.replaceRange(start, end, " ")
+        }
+        listOf("rate", "price", "total", "amount", "ಬೆಲೆ", "ದರ", "ಒಟ್ಟು", "ರೂಪಾಯಿ", "rupees", "rupee", "ಒಂದು", "ಕೊಡಿ", "ಕೊಡು", "ಹಾಕಿ", "ಹಾಕು")
+            .forEach { name = name.replace(wholeWord(it), " ") }
+        name = name.replace(Regex("\\s+"), " ").trim { it.isWhitespace() || it in ".,;:!?\"'" }
+        if (name.isBlank()) return VoiceBillingCommand.Clarify("I could not identify the item name. Edit the transcript before adding it.")
+        return VoiceBillingCommand.AddItem(name, expression.grams, MeasureUnit.GRAM, transcript.trim(), pricePaise, lineTotalPaise)
     }
 
     private data class NumberMatch(val value: Long, val token: String, val start: Int, val end: Int)
