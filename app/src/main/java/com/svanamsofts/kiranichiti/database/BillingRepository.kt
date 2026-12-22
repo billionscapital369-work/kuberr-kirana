@@ -120,7 +120,7 @@ object DatabaseProvider {
 
     fun get(context: Context): KiraniDatabase = instance ?: synchronized(this) {
         instance ?: Room.databaseBuilder(context.applicationContext, KiraniDatabase::class.java, "kirani-chiti.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build().also { instance = it }
     }
 }
