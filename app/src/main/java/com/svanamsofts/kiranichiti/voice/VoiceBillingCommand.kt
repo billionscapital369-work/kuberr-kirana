@@ -475,8 +475,9 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
         if (payable == null) VoiceCommandPreview(VoiceBillingCommand.Clarify("Confirm every item price before changing the bill discount."), "Bill discount is unavailable until every item has a confirmed price.")
         else if (command.amountPaise > bill.subtotalPaise) VoiceCommandPreview(VoiceBillingCommand.Clarify("The bill discount cannot exceed the priced subtotal."), "Discount ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()} exceeds subtotal ₹${java.math.BigDecimal.valueOf(bill.subtotalPaise, 2).toPlainString()}. No change will be made.")
         else {
-            val nextPayable = Math.addExact(bill.subtotalPaise - command.amountPaise, bill.adjustmentPaise)
-            VoiceCommandPreview(command, "Set bill discount from ₹${java.math.BigDecimal.valueOf(bill.discountPaise, 2).toPlainString()} to ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()}? Subtotal ₹${java.math.BigDecimal.valueOf(bill.subtotalPaise, 2).toPlainString()}; current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}; proposed payable ₹${java.math.BigDecimal.valueOf(nextPayable, 2).toPlainString()}.", targetBillId = billVoicePreviewToken(bill))
+            val nextPayable = runCatching { Math.addExact(bill.subtotalPaise - command.amountPaise, bill.adjustmentPaise) }.getOrNull()
+            if (nextPayable == null || nextPayable < 0) VoiceCommandPreview(VoiceBillingCommand.Clarify("That discount would make the bill total negative or overflow. No change was made."), "The proposed discount is invalid. Current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}.")
+            else VoiceCommandPreview(command, "Set bill discount from ₹${java.math.BigDecimal.valueOf(bill.discountPaise, 2).toPlainString()} to ₹${java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()}? Subtotal ₹${java.math.BigDecimal.valueOf(bill.subtotalPaise, 2).toPlainString()}; current payable ₹${java.math.BigDecimal.valueOf(payable, 2).toPlainString()}; proposed payable ₹${java.math.BigDecimal.valueOf(nextPayable, 2).toPlainString()}.", targetBillId = billVoicePreviewToken(bill))
         }
     }
     is VoiceBillingCommand.SetBillAdjustment -> {
@@ -528,11 +529,11 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
 
 fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null, confirmedTargetLineId: String? = null, confirmedTargetBillId: String? = null): Bill = when (command) {
     is VoiceBillingCommand.SetBillDiscount -> {
-        require(confirmedTargetBillId == bill.id) { "The bill changed after the voice preview. Review the new totals before confirming." }
+        require(confirmedTargetBillId == billVoicePreviewToken(bill)) { "The bill changed after the voice preview. Review the new totals before confirming." }
         bill.applyDiscount(command.amountPaise)
     }
     is VoiceBillingCommand.SetBillAdjustment -> {
-        require(confirmedTargetBillId == bill.id) { "The bill changed after the voice preview. Review the new totals before confirming." }
+        require(confirmedTargetBillId == billVoicePreviewToken(bill)) { "The bill changed after the voice preview. Review the new totals before confirming." }
         require(bill.hasRequiredPrices) { "Confirm every item price before changing the bill adjustment." }
         bill.copy(adjustmentPaise = command.amountPaise)
     }
