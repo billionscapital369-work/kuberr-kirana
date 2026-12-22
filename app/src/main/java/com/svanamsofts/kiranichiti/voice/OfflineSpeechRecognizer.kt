@@ -48,13 +48,13 @@ object OfflineSpeechModels {
 
 internal enum class OfflineSpeechBackend { HINDI_VOSK, ENGLISH_VOSK, KANNADA_SHERPA }
 
-/** Model selection is explicit; Kannada never becomes the default or an implicit fallback. */
+/** Kannada is the new-install default; Hindi and English remain explicit alternate selections. */
 internal object OfflineSpeechModelSelector {
-    fun select(modelId: String, enableKannada: Boolean = false): OfflineSpeechBackend = when (modelId) {
+    fun select(modelId: String, enableKannada: Boolean = true): OfflineSpeechBackend = when (modelId) {
         OfflineSpeechModels.HINDI_VOSK_ID -> OfflineSpeechBackend.HINDI_VOSK
         OfflineSpeechModels.ENGLISH_VOSK_ID -> OfflineSpeechBackend.ENGLISH_VOSK
         OfflineSpeechModels.KANNADA_INDICCONFORMER_ID -> {
-            check(enableKannada) { "Kannada recognition is experimental and must be explicitly selected." }
+            check(enableKannada) { "Kannada recognition is experimental; select Hindi or English manually if it is unsuitable on this device." }
             OfflineSpeechBackend.KANNADA_SHERPA
         }
         else -> throw IllegalArgumentException("This offline speech model is not known to KUBERR KIRANA.")
