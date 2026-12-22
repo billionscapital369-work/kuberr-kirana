@@ -145,6 +145,7 @@ private fun BillingScreen(repository: BillingRepository) {
     val stopVoiceCaptureHandler = remember { mutableStateOf<() -> Unit>({}) }
     val voiceAdditionHistory = remember { VoiceAdditionHistory() }
     var correctingLineId by remember { mutableStateOf<String?>(null) }
+    var selectedBillLineId by remember { mutableStateOf<String?>(null) }
     val captureGuard = remember { RecognitionCaptureGuard() }
     val finalHandler = remember { mutableStateOf<(String, Long?) -> Unit>({ _, _ -> }) }
     val voiceSession = remember(context, selectedVoiceModelId) {
@@ -571,7 +572,14 @@ private fun BillingScreen(repository: BillingRepository) {
                         }
                     }
                     items(bill.lines, key = { line -> line.lineId }) { line ->
-                        Surface(Modifier.fillMaxWidth(), color = if (line.lineId in pendingVoiceIds) Color(0xFFEAF7F1) else Color(0xFFF7FAFC)) {
+                        Surface(
+                            Modifier.fillMaxWidth().clickable { selectedBillLineId = line.lineId },
+                            color = when {
+                                line.lineId == selectedBillLineId -> Color(0xFFE2F2F4)
+                                line.lineId in pendingVoiceIds -> Color(0xFFEAF7F1)
+                                else -> Color(0xFFF7FAFC)
+                            },
+                        ) {
                             Column {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(line.name + if (line.lineId in pendingVoiceIds) " · CHECK" else "", Modifier.weight(1f).padding(end = 4.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -732,6 +740,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 return@TextButton
                             }
                             bill = Bill()
+                            selectedBillLineId = null
                             shopName = "KUBERR KIRANA"
                             itemName = ""
                             quantity = ""
@@ -919,7 +928,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                                     voiceDraftActive = true
                                                     draftSpokenText = voiceTranscript
                                                     voiceMessage = "Recognized ${voiceTranscript.trim()}. Accept it in the item row, then enter quantity and unit."
-                                                } else voicePreview = previewVoiceCommand(bill, command)
+                                                } else voicePreview = previewVoiceCommand(bill, command, selectedBillLineId)
                                                 else -> voicePreview = previewVoiceCommand(bill, command)
                                             }
                                         },
@@ -1204,7 +1213,7 @@ private fun BillingScreen(repository: BillingRepository) {
                         voiceMessage = preview.summary
                         voicePreview = null
                     } else {
-                        runCatching { applyConfirmedVoiceCommand(bill, preview.command) }
+                        runCatching { applyConfirmedVoiceCommand(bill, preview.command, selectedBillLineId) }
                             .onSuccess { updated ->
                                 bill = updated
                                 voicePreview = null
