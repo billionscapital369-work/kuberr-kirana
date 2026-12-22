@@ -397,6 +397,53 @@ class VoiceBillingCommandParserTest {
         assertEquals(11_000L, totalBill.lines.single().amountPaise)
     }
 
+    @Test fun spokenRateBasisCorrectionPreservesTargetRowQuantityAndUsesExplicitBasis() {
+        val rice = BillLine(name = "Rice", quantity = 500, unit = MeasureUnit.GRAM, rateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT)
+        val tea = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
+        val bill = Bill().add(rice).add(tea)
+
+        val perKg = VoiceBillingCommandParser.parse("previous item rate 80 per kg")
+        assertEquals(VoiceBillingCommand.SetPreviousRate(8_000L, VoiceItemReference.PREVIOUS, RateUnitBasis.PER_KILOGRAM), perKg)
+        val preview = previewVoiceCommand(bill, perKg, tea.lineId)
+        assertEquals(rice.lineId, preview.targetLineId)
+        assertTrue(preview.summary.contains("/kg"))
+        val updated = applyConfirmedVoiceCommand(bill, perKg, tea.lineId, preview.targetLineId)
+        assertEquals(rice.lineId, updated.lines.first().lineId)
+        assertEquals(500L, updated.lines.first().quantity)
+        assertEquals(MeasureUnit.GRAM, updated.lines.first().unit)
+        assertEquals(RateUnitBasis.PER_KILOGRAM, updated.lines.first().rateUnitBasis)
+        assertEquals(4_000L, updated.lines.first().amountPaise)
+        assertEquals(2L, updated.lines.last().quantity)
+    }
+
+    @Test fun spokenPerLitreCorrectionAndUnspokenBasisPreservationWorkForExistingRows() {
+        val oil = BillLine(name = "Oil", quantity = 500, unit = MeasureUnit.MILLILITRE)
+        val bill = Bill().add(oil)
+        val perLitre = VoiceBillingCommandParser.parse("previous item rate 80 per litre")
+        assertEquals(VoiceBillingCommand.SetPreviousRate(8_000L, VoiceItemReference.PREVIOUS, RateUnitBasis.PER_LITRE), perLitre)
+        val updated = applyConfirmedVoiceCommand(bill, perLitre)
+        assertEquals(oil.lineId, updated.lines.single().lineId)
+        assertEquals(500L, updated.lines.single().quantity)
+        assertEquals(RateUnitBasis.PER_LITRE, updated.lines.single().rateUnitBasis)
+        assertEquals(4_000L, updated.lines.single().amountPaise)
+
+        val preserve = VoiceBillingCommandParser.parse("previous item rate 90")
+        assertEquals(null, (preserve as VoiceBillingCommand.SetPreviousRate).rateUnitBasis)
+        val preserved = applyConfirmedVoiceCommand(updated, preserve)
+        assertEquals(RateUnitBasis.PER_LITRE, preserved.lines.single().rateUnitBasis)
+        assertEquals(4_500L, preserved.lines.single().amountPaise)
+    }
+
+    @Test fun incompatibleSpokenRateBasisClarifiesAndCannotBeApplied() {
+        val packet = BillLine(name = "Tea", quantity = 2, unit = MeasureUnit.PACKET)
+        val bill = Bill().add(packet)
+        val command = VoiceBillingCommandParser.parse("previous item rate 80 per kg")
+        val preview = previewVoiceCommand(bill, command)
+        assertTrue(preview.command is VoiceBillingCommand.Clarify)
+        assertTrue(runCatching { applyConfirmedVoiceCommand(bill, command) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(VoiceBillingCommandParser.parse("previous item total 110 per kg") is VoiceBillingCommand.Clarify)
+    }
+
     @Test fun previousItemPriceCommandClarifiesWhenAmountOrTargetIsMissing() {
         assertTrue(VoiceBillingCommandParser.parse("previous item rate") is VoiceBillingCommand.Clarify)
         val command = VoiceBillingCommand.SetPreviousRate(5_500L)
