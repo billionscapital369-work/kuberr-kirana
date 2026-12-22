@@ -17,6 +17,7 @@ fun parseSignedRupeesPaise(text: String): Long {
 
 enum class PriceStatus { PRICE_REQUIRED, CONFIRMED }
 enum class PriceBasis { UNIT_RATE, LINE_TOTAL }
+enum class RateUnitBasis { PER_SELECTED_UNIT, PER_KILOGRAM }
 
 enum class MeasureUnit(val label: String) {
     PIECE("pc"), PACKET("packet"), DOZEN("dozen"), GRAM("g"), KILOGRAM("kg"), MILLILITRE("ml"), LITRE("L")
@@ -32,6 +33,7 @@ data class BillLine(
     val priceStatus: PriceStatus = PriceStatus.PRICE_REQUIRED,
     val priceBasis: PriceBasis = PriceBasis.UNIT_RATE,
     val lineTotalPaise: Long? = null,
+    val rateUnitBasis: RateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT,
 ) {
     init {
         require(name.isNotBlank()) { "Item name is required" }
@@ -52,7 +54,12 @@ data class BillLine(
 
     val amountPaise: Long?
         get() = when (priceBasis) {
-            PriceBasis.UNIT_RATE -> unitPricePaise?.let { Math.multiplyExact(quantity, it) }
+            PriceBasis.UNIT_RATE -> unitPricePaise?.let { rate ->
+                if (unit == MeasureUnit.GRAM && rateUnitBasis == RateUnitBasis.PER_KILOGRAM) {
+                    java.math.BigDecimal.valueOf(quantity).multiply(java.math.BigDecimal.valueOf(rate))
+                        .divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
+                } else Math.multiplyExact(quantity, rate)
+            }
             PriceBasis.LINE_TOTAL -> lineTotalPaise
         }
 
