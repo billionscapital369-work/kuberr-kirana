@@ -105,6 +105,54 @@ class BillingDaoTest {
         assertTrue(dao.payments("bill-1").isEmpty())
     }
 
+    @Test fun completedBillAcceptsPartialBalanceCollectionAndKeepsLedgerReconciled() = runBlocking {
+        dao.saveSnapshot(
+            header().copy(status = "COMPLETED", balanceDuePaise = 5_000),
+            listOf(item("line-1", "bill-1")),
+            listOf(
+                PaymentEntity("cash-1", "bill-1", "CASH", 5_000, null, 10),
+                PaymentEntity("credit:bill-1", "bill-1", "CREDIT", 5_000, null, 10),
+            ),
+            event("bill-1", "CHECKOUT"),
+        )
+        val remaining = dao.recordCreditCollection(
+            "bill-1",
+            PaymentEntity("upi-1", "bill-1", "UPI", 2_000, null, 20),
+            BillHistoryEntity(billId = "bill-1", lineId = null, eventType = "CREDIT_PAYMENT_RECEIVED", details = "UPI received", occurredAt = 20),
+        )
+        assertEquals(3_000L, remaining)
+        assertEquals(3_000L, dao.bill("bill-1")?.balanceDuePaise)
+        val payments = dao.payments("bill-1")
+        assertEquals(10_000L, payments.sumOf { it.amountPaise })
+        assertEquals(3_000L, payments.filter { it.mode == "CREDIT" }.sumOf { it.amountPaise })
+        assertEquals(setOf("CASH", "UPI", "CREDIT"), payments.map { it.mode }.toSet())
+        assertEquals("CREDIT_PAYMENT_RECEIVED", dao.events("bill-1").last().eventType)
+        assertEquals("Tea", dao.activeItems("bill-1").single().displayName)
+    }
+
+    @Test fun balanceCollectionRejectsOverpaymentAndLeavesBillUntouched() = runBlocking {
+        dao.saveSnapshot(
+            header().copy(status = "COMPLETED", balanceDuePaise = 5_000),
+            listOf(item("line-1", "bill-1")),
+            listOf(
+                PaymentEntity("cash-1", "bill-1", "CASH", 5_000, null, 10),
+                PaymentEntity("credit:bill-1", "bill-1", "CREDIT", 5_000, null, 10),
+            ),
+            event("bill-1", "CHECKOUT"),
+        )
+        val result = runCatching {
+            dao.recordCreditCollection(
+                "bill-1",
+                PaymentEntity("upi-too-much", "bill-1", "UPI", 5_001, null, 20),
+                BillHistoryEntity(billId = "bill-1", lineId = null, eventType = "CREDIT_PAYMENT_RECEIVED", details = "Invalid", occurredAt = 20),
+            )
+        }
+        assertTrue(result.isFailure)
+        assertEquals(5_000L, dao.bill("bill-1")?.balanceDuePaise)
+        assertEquals(2, dao.payments("bill-1").size)
+        assertEquals(1, dao.events("bill-1").size)
+    }
+
     @Test fun removedAndRestoredLinesRemainInSnapshotAndAppendHistory() = runBlocking {
         val repository = BillingRepository(dao)
         val line = BillLine(name = "Free text tea", quantity = 2, unit = MeasureUnit.PACKET)
