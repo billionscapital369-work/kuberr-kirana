@@ -497,8 +497,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 }
                             }
                         }
-                    }
-                    if (correctingLineId == null && activeCell == "rate") {
+                    }                    if (correctingLineId == null && activeCell == "rate") {
                         val amountText = text.replace("₹", " ").replace(
                             Regex("(?i)(rate|price|rupees?|रुपये|रुपया|रुपए|ರೂಪಾಯಿ)"), " ",
                         ).trim()
@@ -775,7 +774,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             .filter { it.name.contains(itemName.trim(), ignoreCase = true) }
                             .take(6)
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
+                            Box(Modifier.weight(1f).height(56.dp)) {
                                 OutlinedTextField(
                                     value = itemName,
                                     onValueChange = { corrected ->
@@ -786,7 +785,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         catalogueSuggestionsOpen = corrected.isNotBlank()
                                     },
                                     placeholder = { Text("Item ${bill.lines.size + 1}", maxLines = 1) },
-                                    modifier = Modifier.fillMaxWidth().border(if (activeCell == "item") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(itemFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "item" },
+                                    modifier = Modifier.fillMaxWidth().height(56.dp).border(if (activeCell == "item") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(itemFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "item" },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                     keyboardActions = KeyboardActions(onNext = { quantityFocusRequester.requestFocus() }),
@@ -813,12 +812,12 @@ private fun BillingScreen(repository: BillingRepository) {
                                     }
                                 }
                             }
-                            Column(Modifier.width(72.dp).padding(start = 3.dp), horizontalAlignment = Alignment.End) {
+                            Column(Modifier.width(72.dp).height(56.dp).padding(start = 3.dp), horizontalAlignment = Alignment.End) {
                                 OutlinedTextField(
                                     value = quantity,
                                     onValueChange = { quantity = it.filter(Char::isDigit) },
                                     placeholder = { Text("Qty", maxLines = 1) },
-                                    modifier = Modifier.width(68.dp).border(if (activeCell == "qty") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(quantityFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "qty" },
+                                    modifier = Modifier.width(68.dp).height(56.dp).border(if (activeCell == "qty") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(quantityFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "qty" },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                                     keyboardActions = KeyboardActions(onNext = { rateFocusRequester.requestFocus() }),
@@ -834,13 +833,13 @@ private fun BillingScreen(repository: BillingRepository) {
                                 value = priceText,
                                 onValueChange = { priceText = it },
                                 placeholder = { Text(when (selectedRateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> "₹/kg"; RateUnitBasis.PER_LITRE -> "₹/L"; else -> "₹/${selectedUnit?.label ?: "unit"}" }, maxLines = 1, softWrap = false) },
-                                modifier = Modifier.width(68.dp).padding(start = 3.dp).border(if (activeCell == "rate") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(rateFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "rate" },
+                                modifier = Modifier.width(68.dp).height(56.dp).padding(start = 3.dp).border(if (activeCell == "rate") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(rateFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "rate" },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { commitDraftItem() }),
                             )
                             Column(Modifier.width(72.dp).padding(start = 3.dp), horizontalAlignment = Alignment.End) {
-                                Text(amountPreview ?: "—", textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                                Surface(Modifier.fillMaxWidth().height(56.dp).border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.extraSmall), shape = MaterialTheme.shapes.extraSmall, color = Color(0xFFF7FAFC)) { Box(Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.CenterEnd) { Text(amountPreview ?: "—", textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) } }
                                 if (selectedUnit == MeasureUnit.GRAM || selectedUnit == MeasureUnit.MILLILITRE) {
                                     var rateBasisMenu by remember { mutableStateOf(false) }
                                     Box {
@@ -997,8 +996,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                     OutlinedButton(
                                         enabled = !voiceListening && !voicePreparing && !voiceProcessing && correctingLineId == null,
                                         onClick = { selectedVoiceModelId = OfflineSpeechModels.KANNADA_INDICCONFORMER_ID },
-                                        modifier = Modifier.weight(1f),
-                                    ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) "✓ ಕನ್ನಡ" else "ಕನ್ನಡ", maxLines = 1, softWrap = false, fontSize = 11.sp) }
+                                        modifier = Modifier.weight(1f),                                    ) { Text(if (selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) "✓ ಕನ್ನಡ" else "ಕನ್ನಡ", maxLines = 1, softWrap = false, fontSize = 11.sp) }
                                     OutlinedButton(
                                         enabled = !voiceListening && !voicePreparing && !voiceProcessing && correctingLineId == null,
                                         onClick = { selectedVoiceModelId = OfflineSpeechModels.HINDI_VOSK_ID },
@@ -1497,8 +1495,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 creditCollectionVoiceSummary = null
                             }, label = { Text(candidate.name) })
                         }
-                    }
-                    OutlinedTextField(
+                    }                    OutlinedTextField(
                         value = creditCollectionAmount,
                         onValueChange = {
                             if (voiceListening || voicePreparing || voiceProcessing) cancelBalancePaymentVoiceCapture()
