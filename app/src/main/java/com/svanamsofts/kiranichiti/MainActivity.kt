@@ -1052,29 +1052,28 @@ private fun BillingScreen(repository: BillingRepository) {
                                     }
                                 }
                                 if (voiceProcessing) Text(billingText(displayLanguage, "processing"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                                OutlinedTextField(
-                                    value = voiceTranscript,
-                                    onValueChange = {
-                                        voiceTranscript = it
-                                        activeQueuedVoiceResult?.let { queued ->
-                                            queuedVoiceResults.replaceActiveTranscript(queued.captureId, it)
-                                        }
-                                        voicePreview = null
-                                        correctingLineId = null
-                                        captureGuard.invalidate()
-                                        if (voiceListening) voiceSession.cancelListening()
-                                        voiceListening = false
-                                        voiceProcessing = false
-                                    },
-                                    label = { Text(billingText(displayLanguage, "latest_transcript")) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    minLines = 1,
-                                    maxLines = 3,
-                                )
+                                if (voiceTranscript.isNotBlank()) {
+                                    Text(
+                                        "Live voice · $voiceTranscript",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
+                                }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (activeQueuedVoiceResult != null) {
+                                    if (activeQueuedVoiceResult != null) {
+                                        TextButton(onClick = { rejectQueuedResultHandler.value() }) {
+                                            Text("Reject result", maxLines = 1, softWrap = false, fontSize = 12.sp)
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { voiceTranscript = ""; voicePreview = null; voiceMessage = null },
+                                        enabled = voiceTranscript.isNotBlank(),
+                                    ) {
+                                        Text("Clear", maxLines = 1, softWrap = false)
+                                    }
+                                }
+                                if (activeQueuedVoiceResult != null) {
                                                 queuedVoiceResults.replaceActiveTranscript(activeQueuedVoiceResult.captureId, voiceTranscript)
                                                 finalHandler.value(voiceTranscript, activeQueuedVoiceResult.captureId)
                                             } else when (val command = VoiceBillingCommandParser.parse(voiceTranscript)) {
@@ -1596,7 +1595,7 @@ private fun BillingScreen(repository: BillingRepository) {
                     }
                 }) { Text(if (needsClarification) "Got it" else "Confirm") }
             },
-            dismissButton = { TextButton(onClick = { voicePreview = null }) { Text("Edit transcript") } },
+            dismissButton = { TextButton(onClick = { voicePreview = null }) { Text("Cancel") } },
         )
     }
 
