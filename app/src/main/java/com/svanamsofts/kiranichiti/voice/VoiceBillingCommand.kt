@@ -68,8 +68,10 @@ object VoiceBillingCommandParser {
         val parts = transcript.trim()
             .split(Regex("(?i)\\s*(?:[,;])\\s*|\\s+(?:and then|and|then|plus|और फिर|और|फिर|साथ में|ಮತ್ತು|ಆಮೇಲೆ|ಜೊತೆಗೆ|ಹಾಗೂ)\\s+"))
             .map { it.trim().trim(',', ';').trim() }
-            .filter(String::isNotEmpty)
-        return if (parts.size in 2..5) parts else listOf(transcript)
+        if (parts.size == 1) return listOf(transcript)
+        // Empty clauses and groups beyond the supported bound must fail closed.
+        if (parts.size !in 2..5 || parts.any(String::isBlank)) return listOf("", transcript)
+        return parts
     }
 
     private fun parseSingle(transcript: String): VoiceBillingCommand {
