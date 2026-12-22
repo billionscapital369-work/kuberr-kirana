@@ -279,7 +279,7 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selecte
         bill.replace(previous.copy(quantity = command.quantity))
     }
     is VoiceBillingCommand.SetPreviousUnit -> {
-        val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to change.")
+        val previous = resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
         bill.replace(previous.copy(unit = command.unit))
     }
     is VoiceBillingCommand.SetPreviousRate -> {
@@ -287,7 +287,7 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selecte
         bill.replace(previous.confirmPrice(command.ratePaise))
     }
     is VoiceBillingCommand.SetPreviousLineTotal -> {
-        val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to price.")
+        val previous = resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item to price relative to the selected row.")
         bill.replace(previous.confirmLineTotal(command.totalPaise))
     }
     VoiceBillingCommand.RemovePrevious -> {
