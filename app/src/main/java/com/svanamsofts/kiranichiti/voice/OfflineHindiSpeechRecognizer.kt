@@ -123,9 +123,9 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
     }
 
     /**
-     * Stop the Vosk stream and let its synchronous final callback run before releasing
-     * model resources. If the backend supplies no final callback, end this capture
-     * explicitly so the next recording cannot wait forever or reuse a stale result.
+     * Vosk joins its worker in stop(), but posts onFinalResult to the main-thread
+     * Handler. Keep the capture ID active until that callback is dispatched; clearing
+     * it here would discard a valid final transcript. awaitIdle() gates the next start.
      */
     override fun stopListening() {
         val service = speechService ?: return
@@ -140,12 +140,12 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
             if (speechService === service) speechService = null
         }
 
-        if (captureId != null && isActiveCapture(captureId) && markFinalCallback(captureId)) {
+        if (stopFailure != null && captureId != null && markFinalCallback(captureId)) {
             clearActiveCapture(captureId)
-            val message = if (stopFailure == null) VoiceCaptureMessages.NO_CLEAR_SPEECH
-                else VoiceCaptureMessages.RECOGNITION_FAILED
-            listener.onRecognitionError(message, captureId)
+            listener.onRecognitionError(VoiceCaptureMessages.RECOGNITION_FAILED, captureId)
         }
+        // The worker has joined, so the native recognizer is no longer in use.
+        // A queued main-thread callback only consumes its already-created text result.
         releaseModelResources()
     }
 
