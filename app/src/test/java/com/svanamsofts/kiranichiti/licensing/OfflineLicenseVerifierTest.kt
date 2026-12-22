@@ -58,7 +58,12 @@ class OfflineLicenseVerifierTest {
     }
 
     @Test fun detectsClockRollbackBeyondTolerance() {
-        assertTrue(!LicenseClockGuard.isClockAcceptable(issuedAt - 10_000L, issuedAt))
+        assertTrue(
+            !LicenseClockGuard.isClockAcceptable(
+                issuedAt - LicenseClockGuard.DEFAULT_TOLERANCE_MILLIS - 1L,
+                issuedAt
+            )
+        )
         assertTrue(LicenseClockGuard.isClockAcceptable(issuedAt - 60_000L, issuedAt, toleranceMillis = 60_000L))
         assertEquals(issuedAt, LicenseClockGuard.nextLastSeen(issuedAt - 1L, issuedAt))
     }
