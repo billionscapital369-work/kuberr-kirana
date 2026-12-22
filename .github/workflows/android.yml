@@ -44,6 +44,8 @@ jobs:
           profile: pixel_2
           disable-animations: true
           script: ./gradlew connectedDebugAndroidTest
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
       - name: Build debug APK
         run: ./gradlew assembleDebug
       - name: Upload debug APK
