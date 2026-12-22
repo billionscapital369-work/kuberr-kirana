@@ -720,7 +720,21 @@ private fun BillingScreen(repository: BillingRepository) {
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { commitDraftItem() }),
                             )
-                            Text(amountPreview ?: "—", Modifier.width(72.dp).padding(start = 3.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                            Column(Modifier.width(72.dp).padding(start = 3.dp), horizontalAlignment = Alignment.End) {
+                                Text(amountPreview ?: "—", textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                                if (selectedUnit == MeasureUnit.GRAM) {
+                                    var rateBasisMenu by remember { mutableStateOf(false) }
+                                    Box {
+                                        TextButton(onClick = { rateBasisMenu = true }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
+                                            Text(if (selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) "per kg" else "per g", maxLines = 1, softWrap = false)
+                                        }
+                                        DropdownMenu(expanded = rateBasisMenu, onDismissRequest = { rateBasisMenu = false }) {
+                                            DropdownMenuItem(text = { Text("Rate per gram") }, onClick = { selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; rateBasisMenu = false })
+                                            DropdownMenuItem(text = { Text("Rate per kilogram") }, onClick = { selectedRateUnitBasis = RateUnitBasis.PER_KILOGRAM; rateBasisMenu = false })
+                                        }
+                                    }
+                                }
+                            }
                         }
                         LaunchedEffect(bill.id, bill.lines.size, selectedPage) {
                             if (selectedPage == 1) itemFocusRequester.requestFocus()
@@ -1194,6 +1208,18 @@ private fun BillingScreen(repository: BillingRepository) {
                                                 .onFailure { catalogueNotice = it.message ?: "Product could not be saved." }
                                         }
                                     }) { Text(billingText(displayLanguage, "save")) }
+                                }
+                                if (catalogueUnit == MeasureUnit.GRAM) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Default rate basis", style = MaterialTheme.typography.bodySmall)
+                                        Box {
+                                            TextButton(onClick = { catalogueRateBasisExpanded = true }) { Text(if (catalogueRateBasis == RateUnitBasis.PER_KILOGRAM) "₹/kg" else "₹/g") }
+                                            DropdownMenu(expanded = catalogueRateBasisExpanded, onDismissRequest = { catalogueRateBasisExpanded = false }) {
+                                                DropdownMenuItem(text = { Text("₹/g") }, onClick = { catalogueRateBasis = RateUnitBasis.PER_SELECTED_UNIT; catalogueRateBasisExpanded = false })
+                                                DropdownMenuItem(text = { Text("₹/kg") }, onClick = { catalogueRateBasis = RateUnitBasis.PER_KILOGRAM; catalogueRateBasisExpanded = false })
+                                            }
+                                        }
+                                    }
                                 }
                                 catalogueNotice?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
                                 Text("Saved products: ${catalogue.size}", style = MaterialTheme.typography.bodySmall)
