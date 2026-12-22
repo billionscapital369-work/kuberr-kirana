@@ -201,6 +201,18 @@ object VoiceBillingCommandParser {
     private fun findFirstNumber(text: String): NumberMatch? = findNumberMatches(text).firstOrNull()
     private fun findQuantityForUnit(text: String, unitStart: Int): NumberMatch? =
         findNumberMatches(text).lastOrNull { it.end <= unitStart }
+    /** Accepts a unit-only correction, never fuzzy-matching product names. */
+    fun parseUnitOnly(transcript: String): MeasureUnit? {
+        val text = transcript.trim().lowercase(Locale.ROOT)
+            .replace(Regex("^(unit|measure|इकाई|ಘಟಕ|ಮಾಪನ)\\s+"), "")
+            .trim()
+        if (text.isBlank()) return null
+        val match = findUnit(text) ?: return null
+        val remainder = text.replaceRange(match.start, match.end, " ")
+            .replace(Regex("[\\s.,;:!?]+"), "")
+        return match.unit.takeIf { remainder.isEmpty() }
+    }
+
     private fun findUnit(text: String): UnitMatch? = units.asSequence().flatMap { unit ->
         unit.words.asSequence().mapNotNull { word ->
             wholeWord(word).find(text)?.let { UnitMatch(unit.unit, it.value, it.range.first, it.range.last + 1) }
