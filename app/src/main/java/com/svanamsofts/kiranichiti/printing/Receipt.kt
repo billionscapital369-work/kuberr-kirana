@@ -5,6 +5,8 @@ import com.svanamsofts.kiranichiti.billing.Payment
 import com.svanamsofts.kiranichiti.billing.PaymentMode
 import com.svanamsofts.kiranichiti.billing.PriceStatus
 import com.svanamsofts.kiranichiti.billing.PriceBasis
+import com.svanamsofts.kiranichiti.billing.RateUnitBasis
+import com.svanamsofts.kiranichiti.billing.MeasureUnit
 import java.text.DateFormat
 import java.math.BigDecimal
 import java.util.Date
@@ -16,6 +18,8 @@ data class ReceiptItem(
     val unitPricePaise: Long?,
     val amountPaise: Long?,
     val priceBasis: PriceBasis = PriceBasis.UNIT_RATE,
+    val rateUnitBasis: RateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT,
+    val unit: MeasureUnit? = null,
 )
 
 data class Receipt(
@@ -45,7 +49,7 @@ fun Bill.toReceipt(
         shopName = shopName,
         billNumber = billNumber,
         dateTime = timestamp?.let(::receiptTime) ?: currentReceiptTime(),
-        items = lines.map { ReceiptItem(it.name, it.quantity, it.unit.label, it.unitPricePaise, it.amountPaise, it.priceBasis) },
+        items = lines.map { ReceiptItem(it.name, it.quantity, it.unit.label, it.unitPricePaise, it.amountPaise, it.priceBasis, it.rateUnitBasis, it.unit) },
         subtotalPaise = subtotalPaise,
         discountPaise = discountPaise,
         adjustmentPaise = adjustmentPaise,
@@ -92,7 +96,12 @@ fun Receipt.toText(columns: Int): String {
             PriceBasis.UNIT_RATE -> {
                 val unitPrice = item.unitPricePaise
                     ?: throw IllegalArgumentException("Confirm a seller price for ${item.name} before creating a receipt.")
-                require(unitPrice >= 0 && lineAmount == Math.multiplyExact(item.quantity, unitPrice)) { "Receipt line amount is invalid for ${item.name}." }
+                require(unitPrice >= 0) { "Receipt unit rate is invalid for ${item.name}." }
+                val expected = if (item.unit == MeasureUnit.GRAM && item.rateUnitBasis == RateUnitBasis.PER_KILOGRAM)
+                    BigDecimal.valueOf(item.quantity).multiply(BigDecimal.valueOf(unitPrice))
+                        .divide(BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
+                else Math.multiplyExact(item.quantity, unitPrice)
+                require(lineAmount == expected) { "Receipt line amount is invalid for ${item.name}." }
             }
             PriceBasis.LINE_TOTAL -> require(item.unitPricePaise == null) { "A line total cannot also include a unit rate." }
         }
@@ -113,7 +122,7 @@ fun Receipt.toText(columns: Int): String {
         content += wrap(item.name, columns)
         val amount = item.amountPaise?.formatRupees() ?: "PRICE REQUIRED"
         val priceLabel = when (item.priceBasis) {
-            PriceBasis.UNIT_RATE -> "@ ${item.unitPricePaise?.formatRupees() ?: "--"}"
+            PriceBasis.UNIT_RATE -> "@ ${item.unitPricePaise?.formatRupees() ?: "--"}${if (item.rateUnitBasis == RateUnitBasis.PER_KILOGRAM) "/kg" else "/${item.unitLabel}"}"
             PriceBasis.LINE_TOTAL -> "line total"
         }
         content += wrap("${item.quantity} ${item.unitLabel}  $priceLabel  $amount", columns)
