@@ -573,4 +573,36 @@ class VoiceBillingCommandParserTest {
         assertNull(VoiceBillingCommandParser.parseUnitOnly("maybe kilo"))
     }
 
+    @Test fun vijayapuraKannadaWeightExpressionsNormalizeToExactWholeGrams() {
+        val cases = listOf(
+            "ಅಕ್ಕಿ ಪಾವು ಕಿಲೋ" to 250L,
+            "ಅಕ್ಕಿ ಅರ್ಧ ಕಿಲೋ" to 500L,
+            "ಅಕ್ಕಿ ಒಂದೂವರೆ ಕೆಜಿ" to 1500L,
+            "ಅಕ್ಕಿ ಒಂದು ಪಾವು" to 100L,
+            "ಅಕ್ಕಿ ಅರ್ಧ ಪಾವು ಕಿಲೋ" to 125L,
+            "akki pav kilo" to 250L,
+            "akki ardha kilo" to 500L,
+            "akki onduvare keji" to 1500L,
+            "akki ond pav" to 100L,
+            "akki ardha pavkilo" to 125L,
+        )
+        cases.forEach { (spoken, expectedGrams) ->
+            val parsed = VoiceBillingCommandParser.parse(spoken)
+            assertTrue("$spoken should parse as an item", parsed is VoiceBillingCommand.AddItem)
+            parsed as VoiceBillingCommand.AddItem
+            assertEquals(spoken, expectedGrams, parsed.quantity)
+            assertEquals(MeasureUnit.GRAM, parsed.unit)
+            assertTrue(parsed.name.isNotBlank())
+            assertEquals(spoken, parsed.transcript)
+        }
+    }
+
+    @Test fun regionalWeightExpressionKeepsPriceBasisExplicit() {
+        val parsed = VoiceBillingCommandParser.parse("ಅಕ್ಕಿ ಅರ್ಧ ಕಿಲೋ total 80") as VoiceBillingCommand.AddItem
+        assertEquals(500L, parsed.quantity)
+        assertEquals(MeasureUnit.GRAM, parsed.unit)
+        assertNull(parsed.unitPricePaise)
+        assertEquals(8_000L, parsed.lineTotalPaise)
+    }
+
 }
