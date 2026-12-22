@@ -253,7 +253,7 @@ object OfflineSpeechRecognizerFactory {
         context: Context,
         modelId: String,
         listener: OfflineSpeechRecognizer.Listener,
-        enableKannada: Boolean = false,
+        enableKannada: Boolean = true,
         kannadaModelPack: KannadaModelPackSpec? = null,
     ): OfflineSpeechRecognizer {
         return when (OfflineSpeechModelSelector.select(modelId, enableKannada)) {
