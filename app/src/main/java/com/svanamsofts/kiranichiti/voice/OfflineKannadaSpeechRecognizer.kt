@@ -25,7 +25,7 @@ internal fun interface KannadaAsrEngineFactory {
 
 internal object KannadaCapturePolicy {
     const val SAMPLE_RATE_HZ = 16_000
-    const val MAX_SECONDS = 10
+    const val MAX_SECONDS = 20
     const val MAX_SAMPLES = SAMPLE_RATE_HZ * MAX_SECONDS
 
     fun rejects(sampleCount: Int): Boolean = sampleCount >= MAX_SAMPLES
