@@ -1062,7 +1062,6 @@ private fun BillingScreen(repository: BillingRepository) {
                                         color = MaterialTheme.colorScheme.secondary,
                                     )
                                 }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (activeQueuedVoiceResult != null) {
                                                 queuedVoiceResults.replaceActiveTranscript(activeQueuedVoiceResult.captureId, voiceTranscript)
                                                 finalHandler.value(voiceTranscript, activeQueuedVoiceResult.captureId)
