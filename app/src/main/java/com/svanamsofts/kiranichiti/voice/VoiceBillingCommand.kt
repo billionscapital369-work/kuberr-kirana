@@ -68,13 +68,13 @@ object VoiceBillingCommandParser {
 
     /** Bill-level totals require explicit bill wording; bare amounts never change a bill total. */
     private fun parseBillTotalCommand(text: String): VoiceBillingCommand? {
-        val discount = Regex("(?i)(?:\bbill\s+discount\b|\bdiscount\s+(?:on|for)\s+(?:the\s+)?bill\b|बिल\s*(?:पर\s*)?(?:छूट|डिस्काउंट)|ಬಿಲ್\s*(?:ಮೇಲೆ\s*)?(?:ರಿಯಾಯಿತಿ|ಡಿಸ್ಕೌಂಟ್))").find(text)
-        val adjustment = Regex("(?i)(?:\bbill\s+adjustment\b|\badjustment\s+(?:on|for)\s+(?:the\s+)?bill\b|बिल\s*(?:का\s*)?समायोजन|बिल\s*एडजस्टमेंट|ಬಿಲ್\s*(?:ಹೊಂದಾಣಿಕೆ|ಅಡ್ಜಸ್ಟ್ಮೆಂಟ್))").find(text)
+        val discount = Regex("(?i)(?:\\bbill\\s+discount\\b|\\bdiscount\\s+(?:on|for)\\s+(?:the\\s+)?bill\\b|बिल\\s*(?:पर\\s*)?(?:छूट|डिस्काउंट)|ಬಿಲ್\\s*(?:ಮೇಲೆ\\s*)?(?:ರಿಯಾಯಿತಿ|ಡಿಸ್ಕೌಂಟ್))").find(text)
+        val adjustment = Regex("(?i)(?:\\bbill\\s+adjustment\\b|\\badjustment\\s+(?:on|for)\\s+(?:the\\s+)?bill\\b|बिल\\s*(?:का\\s*)?समायोजन|बिल\\s*एडजस्टमेंट|ಬಿಲ್\\s*(?:ಹೊಂದಾಣಿಕೆ|ಅಡ್ಜಸ್ಟ್ಮೆಂಟ್))").find(text)
         if (discount == null && adjustment == null) return null
         if (discount != null && adjustment != null) return VoiceBillingCommand.Clarify("Say the bill discount or the bill adjustment separately; nothing changed.")
         val marker = discount ?: requireNotNull(adjustment)
         val amountText = text.substring(marker.range.last + 1).trim().removePrefix(":").trim()
-        val amountMatch = Regex("^[₹]?\s*(-?\d+(?:[.,]\d{1,2})?)").find(amountText)
+        val amountMatch = Regex("^[₹]?\\s*(-?\\d+(?:[.,]\\d{1,2})?)").find(amountText)
             ?: return VoiceBillingCommand.Clarify("I heard a bill-level change but could not identify its amount. Say the amount in rupees.")
         val amount = runCatching {
             java.math.BigDecimal(amountMatch.groupValues[1].replace(',', '.'))
