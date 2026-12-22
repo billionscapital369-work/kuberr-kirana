@@ -1214,7 +1214,7 @@ private fun BillingScreen(repository: BillingRepository) {
                         voiceMessage = preview.summary
                         voicePreview = null
                     } else {
-                        runCatching { applyConfirmedVoiceCommand(bill, preview.command, selectedBillLineId) }
+                        runCatching { applyConfirmedVoiceCommand(bill, preview.command, selectedBillLineId, preview.targetLineId) }
                             .onSuccess { updated ->
                                 bill = updated
                                 voicePreview = null
