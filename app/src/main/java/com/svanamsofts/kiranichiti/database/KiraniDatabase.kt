@@ -63,6 +63,32 @@ abstract class BillingDao {
     abstract suspend fun events(billId: String): List<BillHistoryEntity>
 
     @Transaction
+    @Transaction
+    open suspend fun recordCreditCollection(
+        billId: String,
+        payment: PaymentEntity,
+        event: BillHistoryEntity,
+    ): Long {
+        val current = bill(billId) ?: error("Bill was not found")
+        check(current.status == "COMPLETED") { "Only a completed bill can receive a balance payment" }
+        require(payment.billId == billId) { "Payment belongs to a different bill" }
+        require(payment.amountPaise > 0) { "Payment must be positive" }
+        require(payment.mode in setOf("CASH", "UPI", "OTHER")) { "Choose an actual payment mode, not credit" }
+        val existingPayments = payments(billId)
+        val existingCredit = existingPayments.filter { it.mode == "CREDIT" }
+            .fold(0L) { total, row -> Math.addExact(total, row.amountPaise) }
+        require(existingCredit == current.balanceDuePaise) { "Stored credit does not match the bill balance; reconcile before collecting payment" }
+        require(payment.amountPaise <= current.balanceDuePaise) { "Payment exceeds the outstanding balance" }
+        val remaining = current.balanceDuePaise - payment.amountPaise
+        val updatedPayments = existingPayments.filterNot { it.mode == "CREDIT" } + payment +
+            if (remaining > 0) listOf(PaymentEntity("credit:$billId", billId, "CREDIT", remaining, null, payment.createdAt)) else emptyList()
+        putBill(current.copy(updatedAt = payment.createdAt, balanceDuePaise = remaining))
+        clearPayments(billId)
+        putPayments(updatedPayments)
+        addHistory(event.copy(billId = billId))
+        return remaining
+    }
+
     open suspend fun saveSnapshot(
         bill: BillEntity,
         items: List<BillItemEntity>,
