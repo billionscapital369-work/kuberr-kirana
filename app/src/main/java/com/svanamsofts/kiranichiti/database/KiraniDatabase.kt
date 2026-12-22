@@ -63,7 +63,6 @@ abstract class BillingDao {
     abstract suspend fun events(billId: String): List<BillHistoryEntity>
 
     @Transaction
-    @Transaction
     open suspend fun recordCreditCollection(
         billId: String,
         payment: PaymentEntity,
