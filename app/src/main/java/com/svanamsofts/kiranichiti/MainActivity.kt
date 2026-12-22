@@ -709,7 +709,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             OutlinedTextField(
                                 value = priceText,
                                 onValueChange = { priceText = it },
-                                placeholder = { Text("₹ Rate", maxLines = 1, softWrap = false) },
+                                placeholder = { Text("₹/${selectedUnit?.label ?: "unit"}", maxLines = 1, softWrap = false) },
                                 modifier = Modifier.width(68.dp).padding(start = 3.dp).border(if (activeCell == "rate") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(rateFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "rate" },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
