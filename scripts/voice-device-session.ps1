@@ -1,13 +1,16 @@
 [CmdletBinding()]
 param(
     [string]$Serial,
-    [string]$OutputRoot = (Join-Path $PSScriptRoot "..\voice-device-results"),
+    [string]$OutputRoot = "",
     [string]$RunLabel = "voice-validation",
     [string]$BuildCommit = "",
     [string]$ApkPath = ""
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
+    $OutputRoot = Join-Path $PSScriptRoot "..\voice-device-results"
+}
 $Package = "com.svanamsofts.kiranichiti"
 
 function Invoke-AdbText {
