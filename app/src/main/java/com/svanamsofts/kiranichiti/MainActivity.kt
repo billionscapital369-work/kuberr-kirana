@@ -1067,10 +1067,6 @@ private fun BillingScreen(repository: BillingRepository) {
                                             Text("Reject result", maxLines = 1, softWrap = false, fontSize = 12.sp)
                                         }
                                     }
-                                    TextButton(onClick = { voiceTranscript = ""; voicePreview = null; voiceMessage = null }, enabled = voiceTranscript.isNotBlank()) {
-                                        Text("Clear", maxLines = 1, softWrap = false)
-                                    }
-                                }
                                 if (activeQueuedVoiceResult != null) {
                                     Text(
                                         "Voice result ${activeQueuedVoiceResult.id} requires accept, correction or rejection · ${queuedVoiceResults.pendingCount()} pending",
