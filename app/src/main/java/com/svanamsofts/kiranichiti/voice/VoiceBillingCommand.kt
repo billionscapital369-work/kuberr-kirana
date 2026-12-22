@@ -84,14 +84,16 @@ object VoiceBillingCommandParser {
             "I heard a balance payment. Say exactly one method: cash, UPI, or card/other. Nothing was recorded.",
         )
 
-        val decimalAmounts = Regex("(?<![\\p{L}\\d])(?:₹\\s*)?(\\d+[.,]\\d{1,2})(?![\\p{L}\\d])")
+        // Accept plain rupees, paise decimals, and Indian comma grouping without
+        // accidentally treating "1,000" as one rupee plus a discarded zero.
+        val numericAmounts = Regex("(?<![\\p{L}\\d])(?:₹\\s*)?(\\d{1,3}(?:,\\d{2,3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)(?![\\p{L}\\d])")
             .findAll(text).toList()
-        val amountPaise = if (decimalAmounts.size == 1) {
+        val amountPaise = if (numericAmounts.size == 1) {
             runCatching {
-                java.math.BigDecimal(decimalAmounts.single().groupValues[1].replace(',', '.'))
+                java.math.BigDecimal(numericAmounts.single().groupValues[1].replace(",", ""))
                     .movePointRight(2).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact()
             }.getOrNull()
-        } else if (decimalAmounts.isEmpty()) {
+        } else if (numericAmounts.isEmpty()) {
             val numbers = findNumberMatches(text)
             if (numbers.size != 1) null else runCatching { Math.multiplyExact(numbers.single().value, 100L) }.getOrNull()
         } else null
