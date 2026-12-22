@@ -378,6 +378,49 @@ fun resolveVoiceItemReference(
 
 data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String, val targetLineId: String? = null)
 
+/**
+ * Applies a seller-confirmed unit correction. Metric scale conversions preserve
+ * physical quantity and monetary value; if the integer quantity model cannot
+ * represent the conversion exactly, fail closed. Other unit changes retain the
+ * seller's quantity/price but normalize an incompatible rate basis.
+ */
+private fun convertVoiceUnitCorrection(line: BillLine, target: MeasureUnit): BillLine? {
+    if (line.unit == target) return line
+    return when (line.unit to target) {
+        MeasureUnit.GRAM to MeasureUnit.KILOGRAM,
+        MeasureUnit.MILLILITRE to MeasureUnit.LITRE -> {
+            if (line.quantity % 1000L != 0L) return null
+            val adjustedRate = if (line.priceBasis == PriceBasis.UNIT_RATE &&
+                line.rateUnitBasis == RateUnitBasis.PER_SELECTED_UNIT) {
+                line.unitPricePaise?.let { Math.multiplyExact(it, 1000L) }
+            } else line.unitPricePaise
+            line.copy(
+                quantity = line.quantity / 1000L,
+                unit = target,
+                unitPricePaise = adjustedRate,
+                rateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT,
+            )
+        }
+        MeasureUnit.KILOGRAM to MeasureUnit.GRAM,
+        MeasureUnit.LITRE to MeasureUnit.MILLILITRE -> {
+            val adjustedQuantity = Math.multiplyExact(line.quantity, 1000L)
+            val newBasis = when (line.unit) {
+                MeasureUnit.KILOGRAM -> RateUnitBasis.PER_KILOGRAM
+                else -> RateUnitBasis.PER_LITRE
+            }
+            line.copy(quantity = adjustedQuantity, unit = target, rateUnitBasis = newBasis)
+        }
+        else -> {
+            val safeBasis = when {
+                line.rateUnitBasis == RateUnitBasis.PER_KILOGRAM && target != MeasureUnit.GRAM -> RateUnitBasis.PER_SELECTED_UNIT
+                line.rateUnitBasis == RateUnitBasis.PER_LITRE && target != MeasureUnit.MILLILITRE -> RateUnitBasis.PER_SELECTED_UNIT
+                else -> line.rateUnitBasis
+            }
+            line.copy(unit = target, rateUnitBasis = safeBasis)
+        }
+    }
+}
+
 /** Converts an explicitly spoken basis into the row's stored basis without guessing. */
 private fun resolveCorrectionRateBasis(unit: MeasureUnit, spoken: RateUnitBasis): RateUnitBasis? = when (spoken) {
     RateUnitBasis.PER_KILOGRAM -> when (unit) {
@@ -399,8 +442,16 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId
     is VoiceBillingCommand.SetPreviousQuantity -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
         VoiceCommandPreview(command, "Change ${it.name} from ${it.quantity} to ${command.quantity} ${it.unit.label}?", it.lineId)
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no unambiguous referenced item to change."), "There is no active previous item to change.")
-    is VoiceBillingCommand.SetPreviousUnit -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let {
-        VoiceCommandPreview(command, "Change ${it.name} unit from ${it.unit.label} to ${command.unit.label}?", it.lineId)
+    is VoiceBillingCommand.SetPreviousUnit -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let { line ->
+        val corrected = convertVoiceUnitCorrection(line, command.unit)
+        if (corrected == null) VoiceCommandPreview(
+            VoiceBillingCommand.Clarify("That unit conversion would require a fractional quantity. Keep the current unit or enter the corrected quantity manually."),
+            "Cannot convert ${line.quantity} ${line.unit.label} to a whole ${command.unit.label} quantity.",
+        ) else VoiceCommandPreview(
+            command,
+            "Change ${line.name} from ${line.quantity} ${line.unit.label} to ${corrected.quantity} ${command.unit.label}?",
+            line.lineId,
+        )
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
     is VoiceBillingCommand.SetPreviousRate -> resolveVoiceItemReference(bill, command.reference, selectedLineId)?.let { line ->
         val basis = command.rateUnitBasis?.let { resolveCorrectionRateBasis(line.unit, it) }
@@ -443,14 +494,9 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selecte
     }
     is VoiceBillingCommand.SetPreviousUnit -> {
         val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous referenced item relative to the selected row.")
-        // A unit correction keeps the seller-confirmed price value, but a
-        // per-kg/per-litre basis is valid only while the row is in g/ml.
-        val safeBasis = when {
-            previous.rateUnitBasis == RateUnitBasis.PER_KILOGRAM && command.unit != MeasureUnit.GRAM -> RateUnitBasis.PER_SELECTED_UNIT
-            previous.rateUnitBasis == RateUnitBasis.PER_LITRE && command.unit != MeasureUnit.MILLILITRE -> RateUnitBasis.PER_SELECTED_UNIT
-            else -> previous.rateUnitBasis
-        }
-        bill.replace(previous.copy(unit = command.unit, rateUnitBasis = safeBasis))
+        val corrected = convertVoiceUnitCorrection(previous, command.unit)
+            ?: throw IllegalArgumentException("That unit conversion requires a fractional quantity. Keep the current unit or enter the corrected quantity manually.")
+        bill.replace(corrected)
     }
     is VoiceBillingCommand.SetPreviousRate -> {
         val previous = (if (confirmedTargetLineId != null) bill.lines.singleOrNull { it.lineId == confirmedTargetLineId } else resolveVoiceItemReference(bill, command.reference, selectedLineId)) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
