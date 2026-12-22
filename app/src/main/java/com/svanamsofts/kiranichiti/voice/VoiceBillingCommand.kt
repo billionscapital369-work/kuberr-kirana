@@ -242,18 +242,18 @@ fun resolveVoiceItemReference(
 
 data class VoiceCommandPreview(val command: VoiceBillingCommand, val summary: String)
 
-fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandPreview = when (command) {
+fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null): VoiceCommandPreview = when (command) {
     is VoiceBillingCommand.AddItem -> VoiceCommandPreview(command, "Add ${command.quantity} ${command.unit.label} ${command.name}${command.unitPricePaise?.let { " at ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" } ?: command.lineTotalPaise?.let { " for total ₹${java.math.BigDecimal.valueOf(it, 2).toPlainString()}" }.orEmpty()}. Confirm the item and seller price.")
-    is VoiceBillingCommand.SetPreviousQuantity -> bill.lines.lastOrNull()?.let {
+    is VoiceBillingCommand.SetPreviousQuantity -> resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId)?.let {
         VoiceCommandPreview(command, "Change ${it.name} from ${it.quantity} to ${command.quantity} ${it.unit.label}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
-    is VoiceBillingCommand.SetPreviousUnit -> bill.lines.lastOrNull()?.let {
+    is VoiceBillingCommand.SetPreviousUnit -> resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId)?.let {
         VoiceCommandPreview(command, "Change ${it.name} unit from ${it.unit.label} to ${command.unit.label}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to change."), "There is no active previous item to change.")
-    is VoiceBillingCommand.SetPreviousRate -> bill.lines.lastOrNull()?.let {
+    is VoiceBillingCommand.SetPreviousRate -> resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId)?.let {
         VoiceCommandPreview(command, "Set ${it.name} rate to ₹${java.math.BigDecimal.valueOf(command.ratePaise, 2).toPlainString()} per ${it.unit.label}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to price."), "There is no active previous item to price.")
-    is VoiceBillingCommand.SetPreviousLineTotal -> bill.lines.lastOrNull()?.let {
+    is VoiceBillingCommand.SetPreviousLineTotal -> resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId)?.let {
         VoiceCommandPreview(command, "Set ${it.name} line total to ₹${java.math.BigDecimal.valueOf(command.totalPaise, 2).toPlainString()}?")
     } ?: VoiceCommandPreview(VoiceBillingCommand.Clarify("There is no active previous item to price."), "There is no active previous item to price.")
     VoiceBillingCommand.RemovePrevious -> bill.lines.lastOrNull()?.let {
@@ -265,7 +265,7 @@ fun previewVoiceCommand(bill: Bill, command: VoiceBillingCommand): VoiceCommandP
     is VoiceBillingCommand.Clarify -> VoiceCommandPreview(command, command.message)
 }
 
-fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill = when (command) {
+fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand, selectedLineId: String? = null): Bill = when (command) {
     is VoiceBillingCommand.AddItem -> bill.add(
         BillLine(name = command.name, originalSpokenText = command.transcript, quantity = command.quantity, unit = command.unit)
             .let { line -> when {
@@ -275,7 +275,7 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill =
             } },
     )
     is VoiceBillingCommand.SetPreviousQuantity -> {
-        val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to change.")
+        val previous = resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
         bill.replace(previous.copy(quantity = command.quantity))
     }
     is VoiceBillingCommand.SetPreviousUnit -> {
@@ -283,7 +283,7 @@ fun applyConfirmedVoiceCommand(bill: Bill, command: VoiceBillingCommand): Bill =
         bill.replace(previous.copy(unit = command.unit))
     }
     is VoiceBillingCommand.SetPreviousRate -> {
-        val previous = bill.lines.lastOrNull() ?: throw IllegalArgumentException("There is no active previous item to price.")
+        val previous = resolveVoiceItemReference(bill, VoiceItemReference.PREVIOUS, selectedLineId) ?: throw IllegalArgumentException("There is no unambiguous previous item relative to the selected row.")
         bill.replace(previous.confirmPrice(command.ratePaise))
     }
     is VoiceBillingCommand.SetPreviousLineTotal -> {
