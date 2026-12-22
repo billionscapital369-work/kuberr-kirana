@@ -12,6 +12,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiptTest {
+
+    @Test fun gramReceiptUsesAndPrintsKilogramRateBasis() {
+        val bill = Bill().add(
+            BillLine(
+                name = "Sugar", quantity = 125, unit = MeasureUnit.GRAM,
+                rateUnitBasis = com.svanamsofts.kiranichiti.billing.RateUnitBasis.PER_KILOGRAM,
+            ).confirmPrice(8_000),
+        )
+        val receipt = bill.toUnpaidDraftReceipt("GRAM-KG-RATE")
+        val text = receipt.toText(48)
+        assertEquals(1_000L, receipt.items.single().amountPaise)
+        assertTrue(text.contains("@ ₹80.00/kg"))
+        assertTrue(text.contains("TOTAL: ₹10.00"))
+    }
+
     @Test fun unpricedDraftCannotBecomeAShareableReceipt() {
         val bill = Bill().add(BillLine(name = "Rice", quantity = 1, unit = MeasureUnit.KILOGRAM))
 
