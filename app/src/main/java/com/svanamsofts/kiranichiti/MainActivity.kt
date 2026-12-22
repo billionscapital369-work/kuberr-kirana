@@ -126,6 +126,10 @@ private fun BillingScreen(repository: BillingRepository) {
     var restoredOnLaunch by remember { mutableStateOf(false) }
     var showResume by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var creditCollectionBill by remember { mutableStateOf<com.svanamsofts.kiranichiti.database.BillEntity?>(null) }
+    var creditCollectionAmount by remember { mutableStateOf("") }
+    var creditCollectionMode by remember { mutableStateOf(PaymentMode.CASH) }
+    var creditCollectionBusy by remember { mutableStateOf(false) }
     var catalogueName by remember { mutableStateOf("") }
     var catalogueRate by remember { mutableStateOf("") }
     var catalogueSearch by remember { mutableStateOf("") }
@@ -838,35 +842,39 @@ private fun BillingScreen(repository: BillingRepository) {
                             TextButton(onClick = { showHistory = true }) { Text("History", maxLines = 1, softWrap = false) }
                             DropdownMenu(expanded = showHistory, onDismissRequest = { showHistory = false }) {
                                 history.take(30).forEach { saved ->
-                                    DropdownMenuItem(text = { Text("${saved.billNumber} · ${saved.status}") }, onClick = {
-                                        showHistory = false
-                                        scope.launch {
-                                            repository.load(saved.id)?.let { savedBill ->
-                                                runCatching {
-                                                    when (savedBill.header.status) {
-                                                        "COMPLETED" -> savedBill.bill.toReceipt(
-                                                            saved.billNumber,
-                                                            savedBill.payments,
-                                                            savedBill.header.createdAt,
-                                                            savedBill.header.shopName,
-                                                        )
-                                                        "OPEN" -> savedBill.bill.toUnpaidDraftReceipt(
-                                                            saved.billNumber,
-                                                            savedBill.header.shopName,
-                                                            savedBill.header.createdAt,
-                                                        )
-                                                        else -> error("Cancelled bills cannot be issued as receipts.")
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "${saved.billNumber} · ${saved.status}" +
+                                                    if (saved.status == "COMPLETED" && saved.balanceDuePaise > 0)
+                                                        " · Due ${saved.balanceDuePaise.formatRupees()}" else "",
+                                            )
+                                        },
+                                        onClick = {
+                                            showHistory = false
+                                            if (saved.status == "COMPLETED" && saved.balanceDuePaise > 0) {
+                                                creditCollectionBill = saved
+                                                creditCollectionAmount = ""
+                                                creditCollectionMode = PaymentMode.CASH
+                                            } else scope.launch {
+                                                repository.load(saved.id)?.let { savedBill ->
+                                                    runCatching {
+                                                        when (savedBill.header.status) {
+                                                            "COMPLETED" -> savedBill.bill.toReceipt(saved.billNumber, savedBill.payments, savedBill.header.createdAt, savedBill.header.shopName)
+                                                            "OPEN" -> savedBill.bill.toUnpaidDraftReceipt(saved.billNumber, savedBill.header.shopName, savedBill.header.createdAt)
+                                                            else -> error("Cancelled bills cannot be issued as receipts.")
+                                                        }
+                                                    }.onSuccess { savedReceipt ->
+                                                        bill = savedBill.bill
+                                                        shopName = savedBill.header.shopName
+                                                        receipt = savedReceipt
+                                                    }.onFailure { error ->
+                                                        notice = error.message ?: "This bill needs confirmed prices before it can be shared."
                                                     }
-                                                }.onSuccess { savedReceipt ->
-                                                    bill = savedBill.bill
-                                                    shopName = savedBill.header.shopName
-                                                    receipt = savedReceipt
-                                                }.onFailure { error ->
-                                                    notice = error.message ?: "This bill needs confirmed prices before it can be shared."
                                                 }
                                             }
-                                        }
-                                    })
+                                        },
+                                    )
                                 }
                                 if (history.isEmpty()) DropdownMenuItem(text = { Text("No saved bills") }, onClick = { showHistory = false })
                             }
@@ -1258,6 +1266,52 @@ private fun BillingScreen(repository: BillingRepository) {
                 }
             }
         }
+    }
+
+    creditCollectionBill?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { if (!creditCollectionBusy) creditCollectionBill = null },
+            title = { Text("Receive balance · ${selected.billNumber}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Outstanding: ${selected.balanceDuePaise.formatRupees()}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(PaymentMode.CASH, PaymentMode.UPI, PaymentMode.OTHER).forEach { candidate ->
+                            FilterChip(selected = creditCollectionMode == candidate, onClick = { creditCollectionMode = candidate }, label = { Text(candidate.name) })
+                        }
+                    }
+                    OutlinedTextField(
+                        value = creditCollectionAmount,
+                        onValueChange = { creditCollectionAmount = it },
+                        label = { Text("Amount actually received (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    Text("This records a collection against existing credit. It does not change the original bill total.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !creditCollectionBusy, onClick = {
+                    val amountPaise = runCatching { parseRupeesPaise(creditCollectionAmount) }
+                        .getOrElse { notice = it.message; null }
+                    if (amountPaise == null || amountPaise <= 0L) notice = "Enter a valid amount received."
+                    else if (amountPaise > selected.balanceDuePaise) notice = "Received amount cannot exceed the outstanding balance."
+                    else {
+                        creditCollectionBusy = true
+                        scope.launch {
+                            runCatching {
+                                repository.recordCreditCollection(selected.id, creditCollectionMode, amountPaise, "Balance payment received by ${creditCollectionMode.name}")
+                            }.onSuccess { remaining ->
+                                notice = if (remaining == 0L) "Balance fully paid." else "Payment saved. Remaining balance: ${remaining.formatRupees()}."
+                                creditCollectionBill = null
+                            }.onFailure { notice = it.message ?: "Could not save balance payment." }
+                            creditCollectionBusy = false
+                        }
+                    }
+                }) { Text(if (creditCollectionBusy) "Saving…" else "Confirm received") }
+            },
+            dismissButton = { TextButton(enabled = !creditCollectionBusy, onClick = { creditCollectionBill = null }) { Text("Cancel") } },
+        )
     }
 
     voicePreview?.let { preview ->
