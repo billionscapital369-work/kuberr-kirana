@@ -40,6 +40,7 @@ data class BillItemEntity(
     val position: Int = 0,
     val lineTotalPaise: Long? = null,
     @ColumnInfo(defaultValue = "'UNIT_RATE'") val priceBasis: String = "UNIT_RATE",
+    @ColumnInfo(defaultValue = "'PER_SELECTED_UNIT'") val rateUnitBasis: String = "PER_SELECTED_UNIT",
 )
 
 @Entity(
@@ -76,6 +77,7 @@ data class ProductEntity(
     val name: String,
     val unit: String,
     val defaultRatePaise: Long,
+    @ColumnInfo(defaultValue = "'PER_SELECTED_UNIT'") val defaultRateBasis: String = "PER_SELECTED_UNIT",
     val createdAt: Long,
     val updatedAt: Long,
 )
