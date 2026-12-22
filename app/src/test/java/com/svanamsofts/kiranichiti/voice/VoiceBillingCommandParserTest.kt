@@ -175,6 +175,10 @@ class VoiceBillingCommandParserTest {
         assertEquals(40_000L, applyConfirmedVoiceCommand(Bill(), default).lines.single().amountPaise)
     }
 
+    @Test fun voiceDoesNotCombineLineTotalWithPerUnitRateBasis() {
+        assertTrue(VoiceBillingCommandParser.parse("sugar 500 gram total 40 per kg") is VoiceBillingCommand.Clarify)
+    }
+
     @Test fun voiceRateBasisRejectsIncompatibleUnitsAndSupportsRegionalWeightSpeech() {
         assertTrue(VoiceBillingCommandParser.parse("sugar 500 gram rate 80 per litre") is VoiceBillingCommand.Clarify)
         val kannada = VoiceBillingCommandParser.parse("ಅಕ್ಕಿ ಅರ್ಧ ಕಿಲೋ rate 80 per kg") as VoiceBillingCommand.AddItem
