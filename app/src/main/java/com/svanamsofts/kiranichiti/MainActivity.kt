@@ -39,6 +39,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.svanamsofts.kiranichiti.billing.*
+import com.svanamsofts.kiranichiti.licensing.InstallationIdentity
+import com.svanamsofts.kiranichiti.licensing.LicenseClockGuard
+import com.svanamsofts.kiranichiti.licensing.LicenseVerification
+import com.svanamsofts.kiranichiti.licensing.OfflineLicenseVerifier
 import com.svanamsofts.kiranichiti.database.BillingRepository
 import com.svanamsofts.kiranichiti.database.DatabaseProvider
 import com.svanamsofts.kiranichiti.database.SavedBill
@@ -121,6 +125,36 @@ private fun BillingScreen(repository: BillingRepository) {
     var adjustmentText by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     var selectedPage by remember { mutableStateOf(1) }
+    val installationId = remember(context) { InstallationIdentity(context).getOrCreate() }
+    var activationKey by remember { mutableStateOf(appPreferences.getString("offline-license-key", "").orEmpty()) }
+    var licenseStatus by remember { mutableStateOf("Licence not activated on this installation.") }
+    var licenseStatusIsError by remember { mutableStateOf(false) }
+    val ownerPublicKey = OfflineLicensePublicKey.VALUE
+    LaunchedEffect(installationId, ownerPublicKey) {
+        val now = System.currentTimeMillis()
+        val lastSeen = appPreferences.getLong("license-last-seen", 0L)
+        if (!LicenseClockGuard.isClockAcceptable(now, lastSeen)) {
+            licenseStatus = "Device date moved backwards. Correct the date before checking the licence."
+            licenseStatusIsError = true
+        } else {
+            appPreferences.edit().putLong("license-last-seen", LicenseClockGuard.nextLastSeen(now, lastSeen)).apply()
+            if (activationKey.isNotBlank() && ownerPublicKey.isNotBlank()) {
+                when (val result = OfflineLicenseVerifier.verify(activationKey, ownerPublicKey, installationId, now)) {
+                    is LicenseVerification.Valid -> {
+                        licenseStatus = "Active · ${result.license.term.name.replace('_', ' ')}"
+                        licenseStatusIsError = false
+                    }
+                    is LicenseVerification.Rejected -> {
+                        licenseStatus = "Saved key is not valid: ${result.reason.name.lowercase().replace('_', ' ')}"
+                        licenseStatusIsError = true
+                    }
+                }
+            } else if (ownerPublicKey.isBlank()) {
+                licenseStatus = "Activation setup is pending owner public-key configuration."
+                licenseStatusIsError = false
+            }
+        }
+    }
     var checkoutOpen by remember { mutableStateOf(false) }
     var receipt by remember { mutableStateOf<Receipt?>(null) }
     var editLine by remember { mutableStateOf<BillLine?>(null) }
@@ -1253,6 +1287,69 @@ private fun BillingScreen(repository: BillingRepository) {
                                 }
                             }
                             else -> {
+                                Text("Offline licence", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    licenseStatus,
+                                    color = if (licenseStatusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text("Installation ID", style = MaterialTheme.typography.labelMedium)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(installationId, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = {
+                                        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("KUBERR KIRANA installation ID", installationId))
+                                        notice = "Installation ID copied."
+                                    }) { Text("Copy ID") }
+                                }
+                                OutlinedTextField(
+                                    value = activationKey,
+                                    onValueChange = { activationKey = it },
+                                    label = { Text("Paste offline licence key") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2,
+                                    maxLines = 3,
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        enabled = ownerPublicKey.isNotBlank() && activationKey.isNotBlank(),
+                                        onClick = {
+                                            val now = System.currentTimeMillis()
+                                            val lastSeen = appPreferences.getLong("license-last-seen", 0L)
+                                            if (!LicenseClockGuard.isClockAcceptable(now, lastSeen)) {
+                                                licenseStatus = "Device date moved backwards. Correct the date before activating."
+                                                licenseStatusIsError = true
+                                            } else when (val result = OfflineLicenseVerifier.verify(activationKey.trim(), ownerPublicKey, installationId, now)) {
+                                                is LicenseVerification.Valid -> {
+                                                    appPreferences.edit()
+                                                        .putString("offline-license-key", activationKey.trim())
+                                                        .putLong("license-last-seen", LicenseClockGuard.nextLastSeen(now, lastSeen))
+                                                        .apply()
+                                                    licenseStatus = "Activated · ${result.license.term.name.replace('_', ' ')}"
+                                                    licenseStatusIsError = false
+                                                    notice = "Offline licence activated on this device."
+                                                }
+                                                is LicenseVerification.Rejected -> {
+                                                    licenseStatus = "Key rejected: ${result.reason.name.lowercase().replace('_', ' ')}"
+                                                    licenseStatusIsError = true
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Activate") }
+                                    OutlinedButton(onClick = {
+                                        activationKey = ""
+                                        appPreferences.edit().remove("offline-license-key").apply()
+                                        licenseStatus = "Licence key removed from this device."
+                                        licenseStatusIsError = false
+                                    }) { Text("Clear key") }
+                                }
+                                if (ownerPublicKey.isBlank()) {
+                                    Text(
+                                        "Activation is intentionally disabled until the owner's public key is installed in this build. Existing billing remains available; no records are locked or deleted.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                HorizontalDivider()
                                 Text("Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("Display language and voice model are stored independently.", style = MaterialTheme.typography.bodySmall)
                                 Text("Voice model: ${if (selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID) "Kannada · experimental" else "Hindi Vosk"}")
