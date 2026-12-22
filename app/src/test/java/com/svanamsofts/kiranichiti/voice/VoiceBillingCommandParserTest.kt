@@ -492,7 +492,27 @@ class VoiceBillingCommandParserTest {
         assertEquals(listOf("Oil"), existing.lines.map { it.name })
     }
 
+    @Test fun punctuationAndNaturalSpokenConnectorsSeparateCompleteItemClauses() {
+        val comma = VoiceBillingCommandParser.parse("two kg rice, one packet tea") as VoiceBillingCommand.AddItems
+        assertEquals(listOf("rice", "tea"), comma.items.map { it.name })
+
+        val hindi = VoiceBillingCommandParser.parse("दो किलो चावल और फिर एक पैकेट चाय") as VoiceBillingCommand.AddItems
+        assertEquals(listOf("चावल", "चाय"), hindi.items.map { it.name })
+
+        val kannada = VoiceBillingCommandParser.parse("ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ ಮತ್ತು ಒಂದು ಪ್ಯಾಕೆಟ್ ಚಹಾ") as VoiceBillingCommand.AddItems
+        assertEquals(listOf("ಅಕ್ಕಿ", "ಚಹಾ"), kannada.items.map { it.name })
+
+        val then = VoiceBillingCommandParser.parse("one kg rice then two packets tea") as VoiceBillingCommand.AddItems
+        assertEquals(listOf(1L, 2L), then.items.map { it.quantity })
+    }
+
     @Test fun conjunctionInsideProductNameIsNotAcceptedAsPartialMultiItemGroup() {
         assertTrue(VoiceBillingCommandParser.parse("one packet salt and pepper") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("one packet salt, pepper") is VoiceBillingCommand.Clarify)
+    }
+
+    @Test fun excessiveOrEmptyClausesNeverProducePartialMultiItemCommands() {
+        assertTrue(VoiceBillingCommandParser.parse("one kg rice, two kg wheat, one packet tea, one litre oil, one piece soap, one packet salt") is VoiceBillingCommand.Clarify)
+        assertTrue(VoiceBillingCommandParser.parse("one kg rice,, one packet tea") is VoiceBillingCommand.Clarify)
     }
 }
