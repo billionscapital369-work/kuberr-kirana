@@ -327,6 +327,7 @@ private fun BillingScreen(repository: BillingRepository) {
                     if (selected == null) {
                         voiceMessage = "Select a completed bill with an outstanding balance in History first. No payment was recorded."
                     } else if (command.amountPaise > selected.balanceDuePaise) {
+                        creditCollectionVoiceSummary = "Amount exceeds the outstanding balance. Nothing was recorded."
                         voiceMessage = "The spoken amount exceeds this bill's outstanding balance. Correct the amount; nothing was recorded."
                     } else {
                         creditCollectionAmount = java.math.BigDecimal.valueOf(command.amountPaise, 2).toPlainString()
@@ -1385,6 +1386,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                     VoiceBillingCommand.RestorePrevious -> "Voice restored previous item"
                                     is VoiceBillingCommand.SetBillDiscount -> "Voice set bill discount to ₹${command.amountPaise.toRupeesText()}"
                                     is VoiceBillingCommand.SetBillAdjustment -> "Voice set bill adjustment to ₹${command.amountPaise.toSignedRupeesText()}"
+                                    is VoiceBillingCommand.RecordBalancePayment -> "Balance payment voice proposal (confirmation is handled separately)"
                                     is VoiceBillingCommand.Clarify -> command.message
                                 }
                                 scope.launch {
