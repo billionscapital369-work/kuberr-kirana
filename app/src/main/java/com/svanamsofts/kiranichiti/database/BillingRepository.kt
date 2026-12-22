@@ -28,6 +28,9 @@ class BillingRepository(private val dao: BillingDao) {
         val safeName = name.trim()
         require(safeName.isNotBlank()) { "Enter a product name." }
         require(defaultRatePaise >= 0) { "Product rate cannot be negative." }
+        require(rateUnitBasis != RateUnitBasis.PER_KILOGRAM || unit == MeasureUnit.GRAM) {
+            "Kilogram rate basis is only valid for gram products."
+        }
         val now = System.currentTimeMillis()
         val existing = dao.productByName(safeName)
         dao.putProduct(ProductEntity(
