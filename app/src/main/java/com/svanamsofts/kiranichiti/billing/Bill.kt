@@ -17,7 +17,7 @@ fun parseSignedRupeesPaise(text: String): Long {
 
 enum class PriceStatus { PRICE_REQUIRED, CONFIRMED }
 enum class PriceBasis { UNIT_RATE, LINE_TOTAL }
-enum class RateUnitBasis { PER_SELECTED_UNIT, PER_KILOGRAM }
+enum class RateUnitBasis { PER_SELECTED_UNIT, PER_KILOGRAM, PER_LITRE }
 
 enum class MeasureUnit(val label: String) {
     PIECE("pc"), PACKET("packet"), DOZEN("dozen"), GRAM("g"), KILOGRAM("kg"), MILLILITRE("ml"), LITRE("L")
@@ -43,6 +43,9 @@ data class BillLine(
         require(rateUnitBasis != RateUnitBasis.PER_KILOGRAM || unit == MeasureUnit.GRAM) {
             "Kilogram rate basis is only valid for gram quantities"
         }
+        require(rateUnitBasis != RateUnitBasis.PER_LITRE || unit == MeasureUnit.MILLILITRE) {
+            "Litre rate basis is only valid for millilitre quantities"
+        }
         when (priceBasis) {
             PriceBasis.UNIT_RATE -> {
                 require(lineTotalPaise == null) { "Unit-rate rows cannot also store a line total" }
@@ -58,7 +61,8 @@ data class BillLine(
     val amountPaise: Long?
         get() = when (priceBasis) {
             PriceBasis.UNIT_RATE -> unitPricePaise?.let { rate ->
-                if (unit == MeasureUnit.GRAM && rateUnitBasis == RateUnitBasis.PER_KILOGRAM) {
+                if ((unit == MeasureUnit.GRAM && rateUnitBasis == RateUnitBasis.PER_KILOGRAM) ||
+                    (unit == MeasureUnit.MILLILITRE && rateUnitBasis == RateUnitBasis.PER_LITRE)) {
                     java.math.BigDecimal.valueOf(quantity).multiply(java.math.BigDecimal.valueOf(rate))
                         .divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact()
                 } else Math.multiplyExact(quantity, rate)
