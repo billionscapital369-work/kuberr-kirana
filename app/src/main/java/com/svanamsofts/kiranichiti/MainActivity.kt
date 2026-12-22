@@ -678,7 +678,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 ) {
                                     catalogueMatches.forEach { product ->
                                         DropdownMenuItem(
-                                            text = { Text("${product.name} · ${MeasureUnit.valueOf(product.unit).label} · ${product.defaultRatePaise.formatRupees()}") },
+                                            text = { Text("${product.name} · ${MeasureUnit.valueOf(product.unit).label} · ${product.defaultRatePaise.formatRupees()}${if (product.defaultRateBasis == RateUnitBasis.PER_KILOGRAM.name) "/kg" else ""}") },
                                             onClick = {
                                                 itemName = product.name
                                                 catalogueSuggestionsOpen = false
@@ -1347,7 +1347,7 @@ private fun EditLineDialog(line: BillLine, onDismiss: () -> Unit, onSave: (BillL
             Column {
                 OutlinedTextField(name, { name = it }, label = { Text("Item wording") })
                 OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(price, { price = it }, label = { Text(if (line.priceBasis == PriceBasis.LINE_TOTAL) "Confirmed line total (₹); blank = required" else "Confirmed unit rate (₹); blank = required") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(price, { price = it }, label = { Text(if (line.priceBasis == PriceBasis.LINE_TOTAL) "Confirmed line total (₹); blank = required" else if (line.rateUnitBasis == RateUnitBasis.PER_KILOGRAM) "Confirmed rate (₹/kg); blank = required" else "Confirmed unit rate (₹); blank = required") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
