@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
@@ -60,9 +60,23 @@ jobs:
         shell: pwsh
         run: .\gradlew.bat assembleDebug
 
-      - name: Upload debug APK
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: kuberr-kirana-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # Publish only verified builds from the active development branch or main.
+      # Pull-request builds remain test-only and do not create releases.
+      - name: Publish APK GitHub Release
+        if: success() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/emulator-userdata-disk-space')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kuberr-kirana-build-${{ github.run_number }}
+          name: KUBERR KIRANA build #${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: app/build/outputs/apk/debug/*.apk
