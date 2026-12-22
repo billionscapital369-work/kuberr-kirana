@@ -94,6 +94,7 @@ private fun BillingScreen(repository: BillingRepository) {
     var itemName by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("") }
     var selectedUnit by remember { mutableStateOf<MeasureUnit?>(null) }
+    var selectedRateUnitBasis by remember { mutableStateOf(RateUnitBasis.PER_SELECTED_UNIT) }
     var activeCell by remember { mutableStateOf("item") }
     var pendingProductConfirmation by remember { mutableStateOf(false) }
     var voiceDraftActive by remember { mutableStateOf(false) }
@@ -131,6 +132,8 @@ private fun BillingScreen(repository: BillingRepository) {
     var catalogueSuggestionsOpen by remember { mutableStateOf(false) }
     var catalogueUnit by remember { mutableStateOf(MeasureUnit.PIECE) }
     var catalogueUnitExpanded by remember { mutableStateOf(false) }
+    var catalogueRateBasis by remember { mutableStateOf(RateUnitBasis.PER_SELECTED_UNIT) }
+    var catalogueRateBasisExpanded by remember { mutableStateOf(false) }
     var catalogueNotice by remember { mutableStateOf<String?>(null) }
     var voiceTranscript by remember { mutableStateOf("") }
     var voicePreview by remember { mutableStateOf<com.svanamsofts.kiranichiti.voice.VoiceCommandPreview?>(null) }
@@ -278,6 +281,7 @@ private fun BillingScreen(repository: BillingRepository) {
                 originalSpokenText = draftSpokenText,
                 quantity = currentQuantity,
                 unit = requireNotNull(selectedUnit),
+                rateUnitBasis = selectedRateUnitBasis,
             ).let { draft -> when {
                 draftLineTotalPaise != null -> draft.confirmLineTotal(requireNotNull(draftLineTotalPaise))
                 currentPrice.getOrNull() != null -> draft.confirmPrice(requireNotNull(currentPrice.getOrNull()))
@@ -295,6 +299,7 @@ private fun BillingScreen(repository: BillingRepository) {
                 itemName = ""
                 quantity = ""
                 selectedUnit = null
+                selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT
                 priceText = ""
                 activeCell = "item"
                 if (queuedVoiceResults.active() != null) resolveQueuedResultHandler.value(true)
@@ -645,7 +650,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             val q = quantity.toLongOrNull() ?: return@runCatching null
                             if (selectedUnit == null) return@runCatching null
                             val price = parseRupeesPaise(priceText) ?: return@runCatching null
-                            Math.multiplyExact(q, price).formatRupees()
+                            if (selectedUnit == MeasureUnit.GRAM && selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) java.math.BigDecimal.valueOf(q).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact().formatRupees() else Math.multiplyExact(q, price).formatRupees()
                         }.getOrNull()
                         val catalogueMatches = if (itemName.isBlank()) emptyList() else catalogue
                             .filter { it.name.contains(itemName.trim(), ignoreCase = true) }
@@ -678,7 +683,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                                 itemName = product.name
                                                 catalogueSuggestionsOpen = false
                                                 if (selectedUnit == null) selectedUnit = MeasureUnit.valueOf(product.unit)
-                                                if (priceText.isBlank() && draftLineTotalPaise == null) priceText = product.defaultRatePaise.toRupeesText()
+                                                if (priceText.isBlank() && draftLineTotalPaise == null) { priceText = product.defaultRatePaise.toRupeesText(); selectedRateUnitBasis = runCatching { RateUnitBasis.valueOf(product.defaultRateBasis) }.getOrDefault(RateUnitBasis.PER_SELECTED_UNIT) }
                                                 pendingProductConfirmation = false
                                                 voiceDraftActive = false
                                                 draftSpokenText = null
@@ -709,7 +714,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             OutlinedTextField(
                                 value = priceText,
                                 onValueChange = { priceText = it },
-                                placeholder = { Text("₹/${selectedUnit?.label ?: "unit"}", maxLines = 1, softWrap = false) },
+                                placeholder = { Text(if (selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) "₹/kg" else "₹/${selectedUnit?.label ?: "unit"}", maxLines = 1, softWrap = false) },
                                 modifier = Modifier.width(68.dp).padding(start = 3.dp).border(if (activeCell == "rate") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(rateFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "rate" },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
@@ -1180,7 +1185,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         }
                                         if (rate == null) catalogueNotice = "Enter a seller-confirmed default rate."
                                         else scope.launch {
-                                            runCatching { repository.saveCatalogueProduct(catalogueName, catalogueUnit, rate) }
+                                            runCatching { repository.saveCatalogueProduct(catalogueName, catalogueUnit, rate, catalogueRateBasis) }
                                                 .onSuccess {
                                                     catalogueNotice = "Product saved in the catalogue."
                                                     catalogueName = ""
