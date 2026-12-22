@@ -40,7 +40,7 @@ jobs:
             throw "Gradle Wrapper JAR checksum mismatch."
           }
 
-      - name: Fetch and verify pinned Kannada model and tokenizer
+      - name: Fetch and verify pinned offline Kannada and Indian English models
         shell: bash
         run: bash scripts/prepare-kannada-model.sh
 
@@ -78,6 +78,10 @@ jobs:
               Bytes = 67605
               Sha256 = "ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2"
             }
+            "assets/vosk-model-small-en-in-0.4.zip" = @{
+              Bytes = 0
+              Sha256 = "20663dcac4d5cb783a579c54d98339344a688e4ec6e1b4a4b059fd1235454cc7"
+            }
           }
 
           $zip = [System.IO.Compression.ZipFile]::OpenRead($apkFiles[0].FullName)
@@ -87,7 +91,7 @@ jobs:
               if ($null -eq $entry) {
                 throw "APK is missing required asset: $entryName"
               }
-              if ($entry.Length -ne $expected[$entryName].Bytes) {
+              if ($expected[$entryName].Bytes -gt 0 -and $entry.Length -ne $expected[$entryName].Bytes) {
                 throw "APK asset size mismatch for $entryName. Actual: $($entry.Length)"
               }
 
