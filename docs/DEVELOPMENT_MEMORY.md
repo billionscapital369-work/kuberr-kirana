@@ -182,3 +182,13 @@ A larger staged billing implementation was previously consolidated in commit `f9
 ---
 
 **Maintenance rule:** Append new dated entries with exact commit IDs, changed paths, test/build evidence, and explicit “implemented / documented only / not verified” status. Never replace an unverified plan with a claim that the feature is implemented.
+
+
+## 9. 2026-12-24 — Needle streaming ABI source verification progress
+
+- Reviewed the upstream verified Needle 3 commit `80896a6582ec288abc3f39d0026e931975926c60`.
+- That single upstream commit changes both `android-arm64/needle.h` and `android-arm64/libneedle.a`; the same header adds `needle_stream_transcribe_process` and `needle_stream_transcribe_stop`. This identifies a same-revision candidate pair and removes the earlier cross-revision ambiguity.
+- Updated `docs/SHRUTI_KANNADA_ANDROID_INTEGRATION.md` in commit `0c4f18742531eb019444a0a22b9479e4ba3010e3` to record this source-level pairing.
+- **Still not verified:** exact ARM64 library LFS SHA-256, exported streaming symbols, Android NDK link, JNI integration, APK packaging, and Redmi device behavior. The library must not be integrated or exposed in Settings until these gates pass.
+- The user-facing app still has only the existing three voice choices (Kannada IndicConformer, Hindi Vosk, Indian English Vosk). Shruti and Vaani remain unintegrated.
+- GitHub Actions account billing/spending restriction previously prevented workflow #92 from starting. Confirm the restriction is resolved before depending on a new CI run.
