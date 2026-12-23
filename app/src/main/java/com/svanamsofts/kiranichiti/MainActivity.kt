@@ -392,6 +392,7 @@ private fun BillingScreen(repository: BillingRepository) {
             if (amountPaise != null && amountPaise > 0L) {
                 priceText = amountPaise.toRupeesText()
                 activeCell = "rate"
+                stagedQueuedVoiceResultId = currentlyProcessingVoiceResultId
                 voiceMessage = "Rate recognized as ₹${priceText}. Review it, then add the item."
                 scope.launch { rateFocusRequester.requestFocus() }
                 return@final
@@ -888,6 +889,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                 TextButton(onClick = {
                                     pendingProductConfirmation = false
                                     activeCell = if (quantity.isNotBlank() && selectedUnit != null) "rate" else "qty"
+                                    if (queuedVoiceResults.active() != null) resolveQueuedResultHandler.value(true)
                                     if (activeCell == "rate") rateFocusRequester.requestFocus() else quantityFocusRequester.requestFocus()
                                 }) { Text("✓ Accept") }
                                 TextButton(onClick = {
