@@ -175,6 +175,19 @@ class KannadaModelPackTest {
         assertEquals(20, KannadaCapturePolicy.MAX_SECONDS)
     }
 
+    @Test fun usesExplicitSherpaNemoCtcModelFamily() {
+        assertEquals("nemo_ctc", KannadaCapturePolicy.NEMO_CTC_MODEL_TYPE)
+    }
+
+    @Test fun distinguishesSilentMicrophoneFromAudibleSpeech() {
+        val silence = KannadaAudioLevel.measure(FloatArray(1_600))
+        assertTrue(silence.isEffectivelySilent)
+
+        val audible = KannadaAudioLevel.measure(FloatArray(1_600) { if (it % 2 == 0) 0.08f else -0.08f })
+        assertFalse(audible.isEffectivelySilent)
+        assertTrue(audible.peak > silence.peak)
+    }
+
     private fun spec(root: File, model: File, tokens: File) = KannadaModelPackSpec(root, model.length(), hash(model), tokens.length(), hash(tokens))
     private fun hash(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
     private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
