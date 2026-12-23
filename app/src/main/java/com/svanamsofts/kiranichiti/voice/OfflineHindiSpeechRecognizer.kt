@@ -92,13 +92,13 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
                 override fun onError(exception: Exception) {
                     Log.w(TAG, "On-device Hindi recognition failed", exception)
                     if (isActiveCapture(captureId) && markFinalCallback(captureId)) {
-                        clearActiveCapture(captureId); releaseCapture(cancel = true); releaseModelResources()
+                        clearActiveCapture(captureId); releaseCapture(cancel = true); releaseRecognizerResources()
                         listener.onRecognitionError(VoiceCaptureMessages.recognitionFailure(exception), captureId)
                     }
                 }
                 override fun onTimeout() {
                     if (isActiveCapture(captureId) && markFinalCallback(captureId)) {
-                        clearActiveCapture(captureId); releaseCapture(cancel = true); releaseModelResources()
+                        clearActiveCapture(captureId); releaseCapture(cancel = true); releaseRecognizerResources()
                         listener.onRecognitionError(VoiceCaptureMessages.NO_CLEAR_SPEECH, captureId)
                     }
                 }
@@ -106,10 +106,10 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
             check(started) { "Could not start the microphone. Retry." }
             return captureId
         } catch (error: Exception) {
-            clearActiveCapture(captureId); releaseCapture(cancel = true); releaseModelResources()
+            clearActiveCapture(captureId); releaseCapture(cancel = true); releaseRecognizerResources()
             throw IllegalStateException(VoiceCaptureMessages.recordingFailure(error), error)
         } catch (error: LinkageError) {
-            clearActiveCapture(captureId); releaseCapture(cancel = true); releaseModelResources()
+            clearActiveCapture(captureId); releaseCapture(cancel = true); releaseRecognizerResources()
             throw IllegalStateException(VoiceCaptureMessages.RECORDING_FAILED, error)
         }
     }
@@ -144,16 +144,17 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
             clearActiveCapture(captureId)
             listener.onRecognitionError(VoiceCaptureMessages.RECOGNITION_FAILED, captureId)
         }
-        // The worker has joined, so the native recognizer is no longer in use.
-        // A queued main-thread callback only consumes its already-created text result.
-        releaseModelResources()
+        // The worker has joined, so close the per-capture recognizer, but KEEP the
+        // expensive Vosk Model loaded. Reopening it for every Item/Qty/Rate capture
+        // caused avoidable startup delay. The model is released only on close().
+        releaseRecognizerResources()
     }
 
     /** Used for lifecycle interruption: stop without accepting a partial command. */
     override fun cancelListening() {
         synchronized(resourceLock) { activeCaptureId = null; finalCallbackDelivered = true }
         releaseCapture(cancel = true)
-        releaseModelResources()
+        releaseRecognizerResources()
     }
 
     override fun close() {
@@ -164,6 +165,13 @@ class OfflineHindiSpeechRecognizer(context: Context, private val listener: Offli
             finalCallbackDelivered = true
             releaseCapture(cancel = true)
             releaseModelResources()
+        }
+    }
+
+    private fun releaseRecognizerResources() {
+        synchronized(resourceLock) {
+            recognizer?.close()
+            recognizer = null
         }
     }
 
