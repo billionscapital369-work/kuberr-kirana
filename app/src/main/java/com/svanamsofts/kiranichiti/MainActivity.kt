@@ -1241,9 +1241,60 @@ private fun BillingScreen(repository: BillingRepository) {
                                 }
                                 HorizontalDivider()
                                 Text("Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("Display language and voice model are stored independently.", style = MaterialTheme.typography.bodySmall)
-                                Text("Voice model: ${when (selectedVoiceModelId) { OfflineSpeechModels.KANNADA_INDICCONFORMER_ID -> "Kannada · experimental"; OfflineSpeechModels.ENGLISH_VOSK_ID -> "Indian English · offline"; else -> "Hindi · offline" }}")
-                                if (selectedVoiceModelId == OfflineSpeechModels.ENGLISH_VOSK_ID) Text("Compact Indian English model. Confirm recognized item names and quantities before accepting.", style = MaterialTheme.typography.bodySmall)
+                                Text("Display language and voice input model are selected independently.", style = MaterialTheme.typography.bodySmall)
+                                Text("Choose the language you will speak while billing:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                val voiceModelChangeEnabled = !voiceListening && !voicePreparing && !voiceProcessing && !queuedVoicePending
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FilterChip(
+                                        selected = selectedVoiceModelId == OfflineSpeechModels.KANNADA_INDICCONFORMER_ID,
+                                        onClick = {
+                                            if (voiceModelChangeEnabled) {
+                                                selectedVoiceModelId = OfflineSpeechModels.KANNADA_INDICCONFORMER_ID
+                                                voiceTranscript = ""
+                                                voiceMessage = "Kannada offline model selected. Recognition is experimental; please review every result."
+                                            }
+                                        },
+                                        enabled = voiceModelChangeEnabled,
+                                        label = { Text("ಕನ್ನಡ · Kannada (experimental, offline)") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    FilterChip(
+                                        selected = selectedVoiceModelId == OfflineSpeechModels.HINDI_VOSK_ID,
+                                        onClick = {
+                                            if (voiceModelChangeEnabled) {
+                                                selectedVoiceModelId = OfflineSpeechModels.HINDI_VOSK_ID
+                                                voiceTranscript = ""
+                                                voiceMessage = "Hindi offline model selected."
+                                            }
+                                        },
+                                        enabled = voiceModelChangeEnabled,
+                                        label = { Text("हिन्दी · Hindi (offline)") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    FilterChip(
+                                        selected = selectedVoiceModelId == OfflineSpeechModels.ENGLISH_VOSK_ID,
+                                        onClick = {
+                                            if (voiceModelChangeEnabled) {
+                                                selectedVoiceModelId = OfflineSpeechModels.ENGLISH_VOSK_ID
+                                                voiceTranscript = ""
+                                                voiceMessage = "Indian English offline model selected."
+                                            }
+                                        },
+                                        enabled = voiceModelChangeEnabled,
+                                        label = { Text("English · Indian English (offline)") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                Text(
+                                    when (selectedVoiceModelId) {
+                                        OfflineSpeechModels.KANNADA_INDICCONFORMER_ID -> "Selected: Kannada IndicConformer. Experimental model; use short item phrases and verify the transcript."
+                                        OfflineSpeechModels.HINDI_VOSK_ID -> "Selected: Hindi Vosk small. Works offline after the model is installed."
+                                        else -> "Selected: Indian English Vosk small. Works offline after the model is installed."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                                if (!voiceModelChangeEnabled) Text("Finish or cancel the current voice capture and review queued results before changing the model.", style = MaterialTheme.typography.bodySmall)
                                 Text(billingText(displayLanguage, "catalogue"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(billingText(displayLanguage, "no_catalogue"), style = MaterialTheme.typography.bodySmall)
                                 OutlinedTextField(
