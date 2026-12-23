@@ -9,14 +9,14 @@ Status: **integration candidate only**. This document pins the upstream assets a
 | Shruti Kannada model | `udgamlabs/shruti-kannada`, `shruti-kannada.cact` | `492cdfdea934061edfefd14f2bd1e0255468adc8d0f0e3e9c2847cee69d5d5d8` | 29.7 MB |
 | Needle Android ARM64 static library | `Cactus-Compute/needle3`, revision `80896a6582ec288abc3f39d0026e931975926c60`, `android-arm64/libneedle.a` | **Not yet independently verified** | Must be fetched and hashed by CI |
 
-The Shruti model checksum is now verified against the publisher's `udgamlabs/shruti` `SHA256SUMS` manifest: `492cdfdea934061edfefd14f2bd1e0255468adc8d0f0e3e9c2847cee69d5d5d8` for `shruti-kannada/shruti-kannada.cact`. The Android streaming declarations are present in `needle.h` at revision `80896a6582ec288abc3f39d0026e931975926c60`; the later `8480f92...` header omits them. The ARM64 library at the streaming-enabled revision still needs its own exact LFS SHA-256 and binary-symbol verification. Do not reuse the `b009f893...` library checksum from a different revision. The Cactus Needle API is the correct native route for live partial transcription; the ONNX/sherpa Android pack is not the chosen path because the publisher reports the Kannada ONNX build missed parity tests.
+The Shruti model checksum is now verified against the publisher's `udgamlabs/shruti` `SHA256SUMS` manifest: `492cdfdea934061edfefd14f2bd1e0255468adc8d0f0e3e9c2847cee69d5d5d8` for `shruti-kannada/shruti-kannada.cact`. The verified upstream commit `80896a6582ec288abc3f39d0026e931975926c60` changes both `android-arm64/needle.h` and `android-arm64/libneedle.a` in the same commit. Its header adds `needle_stream_transcribe_process` and `needle_stream_transcribe_stop`, so this is now the candidate matched header/library revision rather than a cross-revision pairing. The ARM64 library still needs its exact LFS SHA-256 and binary-symbol verification before it is trusted. The later `8480f92...` header omits the streaming declarations. Do not reuse the `b009f893...` library checksum from a different revision. The Cactus Needle API is the correct native route for live partial transcription; the ONNX/sherpa Android pack is not the chosen path because the publisher reports the Kannada ONNX build missed parity tests.
 
 Upstream sources:
 - Shruti Kannada model card and integration instructions: https://huggingface.co/udgamlabs/shruti-kannada
 - Shruti Kannada product page: https://udgamlabs.com/models/shruti/kannada
 - Shruti family checksum manifest (contains the Kannada model checksum): https://github.com/udgamlabs/shruti/blob/main/SHA256SUMS
 - Needle streaming API change: https://huggingface.co/Cactus-Compute/needle3/commit/80896a6582ec288abc3f39d0026e931975926c60
-- ARM64 library and streaming header revision: https://huggingface.co/Cactus-Compute/needle3/commit/80896a6582ec288abc3f39d0026e931975926c60
+- ARM64 library and streaming header changed together in this verified upstream commit: https://huggingface.co/Cactus-Compute/needle3/commit/80896a6582ec288abc3f39d0026e931975926c60
 - Later header without streaming declarations (evidence that API versions must stay paired): https://huggingface.co/Cactus-Compute/needle3/blob/8480f92eecabe4a50a3e58a46edd6aa11d71fe17/android-arm64/needle.h
 
 ## Native API contract
