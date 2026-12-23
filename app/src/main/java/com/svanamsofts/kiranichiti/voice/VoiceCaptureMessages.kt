@@ -19,6 +19,8 @@ object VoiceCaptureMessages {
         "Kannada voice recording could not start or was interrupted. Retry or enter the item manually."
     const val KANNADA_RECOGNITION_FAILED =
         "On-device Kannada speech recognition failed. Retry or enter the item manually."
+    const val KANNADA_MICROPHONE_TOO_QUIET =
+        "The microphone captured almost no sound. Move closer, check microphone access, then retry."
     const val KANNADA_UTTERANCE_TOO_LONG =
         "This Kannada utterance reached the 20-second safety limit. Stop after one bill item, or retry."
 
