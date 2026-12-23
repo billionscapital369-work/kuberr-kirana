@@ -6,14 +6,15 @@ Status: **integration candidate only**. This document pins the upstream assets a
 
 | Component | Pinned source | SHA-256 | Size |
 |---|---|---|---:|
-| Shruti Kannada model | `udgamlabs/Shruti`, `shruti-kannada/shruti-kannada.cact` | `492cdfdea934061edfefd14f2bd1e0255468adc8d0f0e3e9c2847cee69d5d5d8` | about 29.7 MB |
+| Shruti Kannada model | `udgamlabs/shruti-kannada`, `shruti-kannada.cact` | **Not yet independently verified against the current repository manifest** | about 29.7 MB |
 | Needle Android ARM64 static library | `Cactus-Compute/needle3`, revision `80896a6582ec288abc3f39d0026e931975926c60`, `android-arm64/libneedle.a` | **Not yet independently verified** | Must be fetched and hashed by CI |
 
-Important correction: the streaming API appears in the Android `needle.h` added at revision `80896a6582ec288abc3f39d0026e931975926c60`. A later header snapshot (`8480f92...`) no longer declares `needle_stream_transcribe_process` or `needle_stream_transcribe_stop`. Therefore the earlier `b009f893...` library pin and its SHA-256 must **not** be treated as a verified streaming-compatible pair. Pin the ARM64 library and header together at `80896a6582ec288abc3f39d0026e931975926c60`; obtain the library's exact LFS SHA-256 from that revision, verify the exported symbols with `nm`, and compile a minimal Android link test before writing the JNI adapter. Do not guess or reuse a checksum from another revision.
+Important correction: the streaming API appears in the Android `needle.h` added at revision `80896a6582ec288abc3f39d0026e931975926c60`. A later header snapshot (`8480f92...`) no longer declares `needle_stream_transcribe_process` or `needle_stream_transcribe_stop`. Therefore the earlier `b009f893...` library pin and its SHA-256 must **not** be treated as a verified streaming-compatible pair. Pin the ARM64 library and header together at `80896a6582ec288abc3f39d0026e931975926c60`; obtain the library's exact LFS SHA-256 from that revision, verify the exported symbols with `nm`, and compile a minimal Android link test before writing the JNI adapter. Do not guess or reuse a checksum from another revision. Likewise, do not use the previously recorded Shruti model SHA-256 until it is checked against the dedicated `udgamlabs/shruti-kannada` repository's current manifest; the prior path under `udgamlabs/Shruti` is not the current dedicated model repository.
 
 Upstream sources:
-- Shruti Kannada model card and integration instructions: https://udgamlabs.com/models/shruti/kannada
-- Shruti model checksum manifest: https://github.com/udgamlabs/shruti/blob/main/SHA256SUMS
+- Shruti Kannada model card and integration instructions: https://huggingface.co/udgamlabs/shruti-kannada
+- Shruti Kannada product page: https://udgamlabs.com/models/shruti/kannada
+- Shruti family checksum manifest (verify whether it includes the dedicated Kannada repository artifact before pinning): https://github.com/udgamlabs/shruti/blob/main/SHA256SUMS
 - Needle streaming API change: https://huggingface.co/Cactus-Compute/needle3/commit/80896a6582ec288abc3f39d0026e931975926c60
 - ARM64 library and streaming header revision: https://huggingface.co/Cactus-Compute/needle3/commit/80896a6582ec288abc3f39d0026e931975926c60
 - Later header without streaming declarations (evidence that API versions must stay paired): https://huggingface.co/Cactus-Compute/needle3/blob/8480f92eecabe4a50a3e58a46edd6aa11d71fe17/android-arm64/needle.h
@@ -37,7 +38,7 @@ The current Android application targets ARM64 for this native experiment. Do not
 The publisher's Kannada conversational benchmark reports 56.6% WER when English words are scored in Latin script and 69.5% against the native-script reference. On read Kannada benchmarks, IndicConformer remains more accurate. Shruti is therefore a promising mixed Kannada-English experiment, not a guaranteed accurate billing recognizer.
 
 Do not make Shruti the default or remove IndicConformer. Do not show it as a production-ready option until all of these pass:
-1. CI obtains the exact library LFS checksum for the streaming-API revision, verifies both library and model hashes, confirms both streaming symbols are exported, links a minimal Android NDK smoke test, then compiles the JNI bridge and verifies the model plus native library in the APK.
+1. CI obtains the exact library LFS checksum for the streaming-API revision, verifies both library and model hashes from their authoritative manifests, confirms both streaming symbols are exported, links a minimal Android NDK smoke test, then compiles the JNI bridge and verifies the model plus native library in the APK.
 2. A device test confirms cold model load, warm Start latency, continuous partial text, Stop finalization, cancel/retry, silence handling, and no duplicate/missing words.
 3. Physical-device billing trials cover Vijayapura/North Karnataka Kannada, Kannada-English product names, quantities, decimals, and common shop terms. Seller correction must remain immediate.
 4. Results are compared with the existing IndicConformer using the same recorded phrases. Report exact-match item/quantity accuracy, blank rate, latency, crashes, memory and battery impact.
