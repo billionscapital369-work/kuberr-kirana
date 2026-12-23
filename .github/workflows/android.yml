@@ -40,6 +40,37 @@ jobs:
             throw "Gradle Wrapper JAR checksum mismatch."
           }
 
+      - name: Inspect gated Vaani model files without exposing credentials
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          HF_READ_TOKEN: ${{ secrets.HF_READ_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:HF_READ_TOKEN)) {
+            throw "HF_READ_TOKEN is not available to this workflow. Check the repository Actions secret."
+          }
+          $headers = @{ Authorization = "Bearer $env:HF_READ_TOKEN" }
+          $uri = "https://huggingface.co/api/models/ARTPARK-IISc/Vaani-FastConformer-Kannada/tree/main?recursive=true&expand=true"
+          try {
+            $files = Invoke-RestMethod -Uri $uri -Headers $headers -Method Get
+          }
+          catch {
+            throw "Vaani gated-repository access check failed. Confirm the account accepted the model conditions and the fine-grained token can read gated repositories."
+          }
+          $modelFiles = @($files | Where-Object { $_.type -eq "file" })
+          if ($modelFiles.Count -eq 0) {
+            throw "Vaani repository returned no readable files."
+          }
+          foreach ($file in $modelFiles) {
+            $size = if ($null -ne $file.size) { [int64]$file.size } else { 0 }
+            Write-Host ("VAANI_FILE path={0} bytes={1}" -f $file.path, $size)
+          }
+          if (-not ($modelFiles | Where-Object { $_.path -like "*.nemo" })) {
+            throw "The gated repository did not expose its NeMo checkpoint."
+          }
+          Write-Host "VAANI_GATED_ACCESS_CONFIRMED"
+          
       - name: Fetch and verify pinned offline Kannada and Indian English models
         shell: bash
         run: bash scripts/prepare-kannada-model.sh
