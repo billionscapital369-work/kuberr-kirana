@@ -27,8 +27,28 @@ internal object KannadaCapturePolicy {
     const val SAMPLE_RATE_HZ = 16_000
     const val MAX_SECONDS = 20
     const val MAX_SAMPLES = SAMPLE_RATE_HZ * MAX_SECONDS
+    const val NEMO_CTC_MODEL_TYPE = "nemo_ctc"
 
     fun rejects(sampleCount: Int): Boolean = sampleCount >= MAX_SAMPLES
+}
+
+/** Signal checks distinguish a dead/very quiet microphone from a model decode miss. */
+internal data class KannadaAudioLevel(val rms: Float, val peak: Float) {
+    val isEffectivelySilent: Boolean
+        get() = rms < 0.0025f && peak < 0.012f
+
+    companion object {
+        fun measure(samples: FloatArray): KannadaAudioLevel {
+            if (samples.isEmpty()) return KannadaAudioLevel(0f, 0f)
+            var sumSquares = 0.0
+            var peak = 0f
+            for (sample in samples) {
+                sumSquares += sample.toDouble() * sample.toDouble()
+                peak = maxOf(peak, kotlin.math.abs(sample))
+            }
+            return KannadaAudioLevel(kotlin.math.sqrt(sumSquares / samples.size).toFloat(), peak)
+        }
+    }
 }
 
 /** Runtime and model validation is injectable so failure paths can be unit-tested without JNI. */
@@ -78,6 +98,8 @@ private class SherpaKannadaAsrEngine(files: VerifiedKannadaModelFiles) : Kannada
                 tokens = files.tokens.absolutePath,
                 numThreads = DEFAULT_NUM_THREADS,
                 provider = "cpu",
+                // Explicit model family avoids Sherpa-ONNX probing/loading this NeMo CTC model twice.
+                modelType = KannadaCapturePolicy.NEMO_CTC_MODEL_TYPE,
             ),
             decodingMethod = "greedy_search",
         ),
@@ -246,9 +268,16 @@ class OfflineKannadaSpeechRecognizer internal constructor(
                     finishWithError(capture, VoiceCaptureMessages.NO_CLEAR_SPEECH)
                 else -> {
                     val completedAudio = samples.copyOf(sampleCount)
+                    val audioLevel = KannadaAudioLevel.measure(completedAudio)
                     val text = requireNotNull(engine).recognize(completedAudio)
-                    if (text.isBlank()) finishWithError(capture, VoiceCaptureMessages.NO_CLEAR_SPEECH)
-                    else finishWithFinal(capture, text)
+                    if (text.isBlank()) {
+                        val message = if (audioLevel.isEffectivelySilent) {
+                            VoiceCaptureMessages.KANNADA_MICROPHONE_TOO_QUIET
+                        } else {
+                            VoiceCaptureMessages.NO_CLEAR_SPEECH
+                        }
+                        finishWithError(capture, message)
+                    } else finishWithFinal(capture, text)
                 }
             }
         } catch (error: Throwable) {
