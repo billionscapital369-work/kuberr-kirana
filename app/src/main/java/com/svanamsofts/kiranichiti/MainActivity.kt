@@ -373,6 +373,30 @@ private fun BillingScreen(repository: BillingRepository) {
     }
     finalHandler.value = final@{ text, captureId ->
         voiceTranscript = text
+        // A seller may speak the item/quantity first, then its rate as a second
+        // short phrase. Route that second phrase directly into the Rate cell
+        // instead of asking the full item parser to find another quantity/unit.
+        val ratePhrase = text.trim()
+            .replace(Regex("(?i)^(?:rate|price|दर|ಬೆಲೆ|ದರ)\\s*[:,-]?\\s*"), "")
+            .trim()
+        val explicitRateCue = Regex("(?i)^(?:rate|price|दर|ಬೆಲೆ|ದರ)\\b").containsMatchIn(text.trim())
+        val rateEntryReady = correctingLineId == null &&
+            itemName.isNotBlank() && quantity.toLongOrNull()?.let { it > 0L } == true &&
+            selectedUnit != null && priceText.isBlank() && draftLineTotalPaise == null &&
+            (activeCell == "rate" || explicitRateCue)
+        if (rateEntryReady) {
+            val amountPaise = runCatching { parseRupeesPaise(ratePhrase) }.getOrNull()
+                ?: SpokenNumberNormalizer.parse(ratePhrase)?.let { amount ->
+                    runCatching { Math.multiplyExact(amount, 100L) }.getOrNull()
+                }
+            if (amountPaise != null && amountPaise > 0L) {
+                priceText = amountPaise.toRupeesText()
+                activeCell = "rate"
+                voiceMessage = "Rate recognized as ₹${priceText}. Review it, then add the item."
+                scope.launch { rateFocusRequester.requestFocus() }
+                return@final
+            }
+        }
         when (val command = VoiceBillingCommandParser.parse(text)) {
                 is VoiceBillingCommand.RecordBalancePayment -> {
                     val selected = creditCollectionBill
@@ -863,8 +887,8 @@ private fun BillingScreen(repository: BillingRepository) {
                                 Text("Recognized $itemName", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                 TextButton(onClick = {
                                     pendingProductConfirmation = false
-                                    activeCell = "qty"
-                                    quantityFocusRequester.requestFocus()
+                                    activeCell = if (quantity.isNotBlank() && selectedUnit != null) "rate" else "qty"
+                                    if (activeCell == "rate") rateFocusRequester.requestFocus() else quantityFocusRequester.requestFocus()
                                 }) { Text("✓ Accept") }
                                 TextButton(onClick = {
                                     if (queuedVoiceResults.active() != null) rejectQueuedResultHandler.value()
