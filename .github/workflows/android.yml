@@ -71,6 +71,7 @@ jobs:
           }
           Write-Host "VAANI_GATED_ACCESS_CONFIRMED"
           
+      # Shruti is the default Kannada recognizer in this branch; this model and native library are mandatory build inputs.
       - name: Fetch and verify pinned Shruti model and Needle ARM64 library
         shell: bash
         run: bash scripts/prepare-shruti-artifacts.sh
