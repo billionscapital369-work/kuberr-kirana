@@ -856,6 +856,17 @@ OutlinedTextField(
                             }
                         }
 
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Voice engine: ${OfflineSpeechModels.find(selectedVoiceModelId)?.displayName ?: selectedVoiceModelId}",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        TextButton(onClick = { selectedPage = 4 }) {
+                            Text("Change", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(
                             modifier = Modifier.weight(1f),
@@ -869,7 +880,7 @@ OutlinedTextField(
                                         voiceSession.cancelListening()
                                         voiceProcessing = false
                                         voiceMessage = VoiceCaptureMessages.RECORDING_FAILED
-                                    } else voiceMessage = "Finalizing Shruti transcript…"
+                                    } else voiceMessage = "Finalizing transcript…"
                                 } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                     voiceTranscript = ""
                                     voiceMessage = null

@@ -1,0 +1,24 @@
+Shruti model-family upstream NOTICE
+
+Shruti is a modified version of Cactus Whistle. Cactus Whistle is licensed under Apache 2.0.
+
+The upstream Shruti model-family notice identifies the following training and evaluation datasets:
+- AI4Bharat IndicVoices-R (https://huggingface.co/datasets/ai4bharat/IndicVoices-R)
+- AI4Bharat IndicVoices (https://huggingface.co/datasets/ai4bharat/IndicVoices)
+- AI4Bharat Kathbath (https://huggingface.co/datasets/ai4bharat/Kathbath)
+- AI4Bharat Rasa (https://huggingface.co/datasets/ai4bharat/Rasa)
+- OpenSLR 103 (https://www.openslr.org/103/)
+- OpenSLR 83 (https://www.openslr.org/83/)
+- Mozilla Common Voice 23.0 (https://commonvoice.mozilla.org/)
+- Google FLEURS (https://huggingface.co/datasets/google/fleurs)
+- Microsoft Speech Ocean
+- Microsoft Indic TTS (https://www.microsoft.com/en-us/research/project/indic-tts/)
+- AI4Bharat Vistaar (https://huggingface.co/datasets/ai4bharat/Vistaar)
+- Mozilla Common Voice 17.0 (https://commonvoice.mozilla.org/)
+- Google FLEURS (https://huggingface.co/datasets/google/fleurs)
+
+For the Kannada variant bundled by KUBERR KIRANA, see:
+https://huggingface.co/udgamlabs/shruti-kannada
+Pinned model revision: be571b8edb6f565934c83277b4ee2c5d491a8f75
+
+This notice is provided for attribution; dataset licences and terms remain those of their respective owners.

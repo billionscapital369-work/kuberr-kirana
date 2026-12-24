@@ -45,3 +45,5 @@ Library: android-arm64/libneedle.a; SHA-256 4522a16eebaaf569ebacd0ac682712a8d91a
 Source: https://huggingface.co/Cactus-Compute/needle3
 
 The full Apache License, Version 2.0, is in LICENSE-APACHE-2.0.txt.
+
+The upstream Shruti model-family NOTICE is reproduced in NOTICE-SHRUTI.txt. The Kannada variant is retrained for Kannada and English speech; see the pinned model card for variant-specific details.

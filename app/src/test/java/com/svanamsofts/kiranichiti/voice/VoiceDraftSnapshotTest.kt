@@ -13,6 +13,7 @@ class VoiceDraftSnapshotTest {
             unit = MeasureUnit.KILOGRAM,
             priceText = "55.00",
             lineTotalPaise = null,
+            lineTotalText = "",
             lineTotalConfirmed = false,
             pendingProductConfirmation = false,
             voiceDraftActive = false,

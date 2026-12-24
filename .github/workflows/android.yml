@@ -82,7 +82,11 @@ jobs:
 
       - name: Run unit tests
         shell: pwsh
-        run: .\gradlew.bat testDebugUnitTest
+        run: |
+          .\gradlew.bat :app:testDebugUnitTest --rerun-tasks
+          if ($LASTEXITCODE -ne 0) {
+            throw "Gradle unit tests failed with exit code $LASTEXITCODE."
+          }
 
       - name: Upload unit-test reports
         if: always()
