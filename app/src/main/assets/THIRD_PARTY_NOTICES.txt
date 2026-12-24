@@ -31,3 +31,17 @@ choice. This application uses JNA under Apache License 2.0.
 Source: https://github.com/java-native-access/jna
 
 The full Apache License, Version 2.0, is in LICENSE-APACHE-2.0.txt.
+
+Shruti Kannada speech-recognition model
+Copyright 2026 Udgam Labs. Licensed under the Apache License, Version 2.0.
+Pinned model revision: be571b8edb6f565934c83277b4ee2c5d491a8f75
+Model file: shruti-kannada.cact; SHA-256 492cdfdea934061edfefd14f2bd1e0255468adc8d0f0e3e9c2847cee69d5d5d8
+Source: https://huggingface.co/udgamlabs/shruti-kannada
+
+Cactus Needle 3 Android ARM64 runtime
+Copyright Cactus Compute. Licensed under the Apache License, Version 2.0.
+Pinned runtime revision: 80896a6582ec288abc3f39d0026e931975926c60
+Library: android-arm64/libneedle.a; SHA-256 4522a16eebaaf569ebacd0ac682712a8d91acc88a2a50a44fd65f332c8ebfdbb
+Source: https://huggingface.co/Cactus-Compute/needle3
+
+The full Apache License, Version 2.0, is in LICENSE-APACHE-2.0.txt.

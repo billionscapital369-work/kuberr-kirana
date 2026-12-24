@@ -59,6 +59,7 @@ internal fun billingText(language: BillingLanguage, key: String): String {
 internal fun resolveVoicePreference(saved: String?): String = when (saved) {
     com.svanamsofts.kiranichiti.voice.OfflineSpeechModels.HINDI_VOSK_ID,
     com.svanamsofts.kiranichiti.voice.OfflineSpeechModels.KANNADA_INDICCONFORMER_ID,
-    com.svanamsofts.kiranichiti.voice.OfflineSpeechModels.ENGLISH_VOSK_ID -> saved
-    else -> com.svanamsofts.kiranichiti.voice.OfflineSpeechModels.KANNADA_INDICCONFORMER_ID
+    com.svanamsofts.kiranichiti.voice.OfflineSpeechModels.ENGLISH_VOSK_ID,
+    com.svanamsofts.kiranichiti.voice.OfflineSpeechModels.SHRUTI_NEEDLE_ID -> saved
+    else -> com.svanamsofts.kiranichiti.voice.OfflineSpeechModels.SHRUTI_NEEDLE_ID
 }

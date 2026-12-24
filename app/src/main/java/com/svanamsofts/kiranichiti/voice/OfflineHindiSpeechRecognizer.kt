@@ -263,6 +263,7 @@ object OfflineSpeechRecognizerFactory {
         listener: OfflineSpeechRecognizer.Listener,
         enableKannada: Boolean = true,
         kannadaModelPack: KannadaModelPackSpec? = null,
+        keywords: List<String> = emptyList(),
     ): OfflineSpeechRecognizer {
         return when (OfflineSpeechModelSelector.select(modelId, enableKannada)) {
             OfflineSpeechBackend.HINDI_VOSK -> {
@@ -277,6 +278,7 @@ object OfflineSpeechRecognizerFactory {
                 }
                 OfflineEnglishSpeechRecognizer(context, listener)
             }
+            OfflineSpeechBackend.SHRUTI_NEEDLE -> ShrutiOfflineSpeechRecognizer(context, listener, keywords)
             OfflineSpeechBackend.KANNADA_SHERPA -> {
                 val appContext = context.applicationContext
                 val spec = kannadaModelPack ?: KannadaIndicConformerArtifact.modelPack(

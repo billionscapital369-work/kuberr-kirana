@@ -8,6 +8,7 @@ plugins {
 android {
     namespace = "com.svanamsofts.kiranichiti"
     compileSdk = 36
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "com.svanamsofts.kiranichiti"
@@ -16,10 +17,18 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static") } }
     }
 
     buildFeatures { compose = true }
-    androidResources { noCompress += "onnx" }
+    androidResources { noCompress += listOf("onnx", "cact") }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -37,7 +46,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("com.alphacephei:vosk-android:0.3.70")
-    // Local, checksum-pinned offline runtime; Kannada remains an explicit experimental opt-in.
+    // Local offline runtime; Shruti Kannada is the default, with IndicConformer retained as an experimental fallback.
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     implementation("androidx.room:room-runtime:2.8.5")
@@ -49,6 +58,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     androidTestImplementation("androidx.room:room-testing:2.8.5")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
