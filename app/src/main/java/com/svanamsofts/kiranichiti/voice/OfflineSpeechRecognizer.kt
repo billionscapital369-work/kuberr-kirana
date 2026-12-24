@@ -12,15 +12,25 @@ data class OfflineSpeechModel(
     val unavailableReason: String? = null,
 )
 
-enum class SpeechLanguage { HINDI, KANNADA, ENGLISH, MIXED_HI_EN, MIXED_HI_KN_EN }
+enum class SpeechLanguage { HINDI, KANNADA, ENGLISH, MIXED_HI_EN, MIXED_HI_KN_EN, MIXED_KN_EN }
 
 object OfflineSpeechModels {
     const val HINDI_VOSK_ID = "vosk-hi-small-0.22"
+    const val SHRUTI_NEEDLE_ID = "shruti-kannada-needle"
     const val KANNADA_INDICCONFORMER_ID = "indicconformer-kn"
     const val ENGLISH_VOSK_ID = "vosk-en-in-small-0.4"
 
     /** Shipped models can be available while remaining explicitly opt-in. */
     val all = listOf(
+        OfflineSpeechModel(
+            id = SHRUTI_NEEDLE_ID,
+            displayName = "Shruti Kannada (Udgam Labs)",
+            languages = setOf(SpeechLanguage.KANNADA, SpeechLanguage.ENGLISH, SpeechLanguage.MIXED_KN_EN),
+            archiveBytes = 29_742_447,
+            expandedBytes = 29_742_447,
+            license = "Apache-2.0 (Udgam Labs model; Cactus Compute runtime)",
+            availableOffline = true,
+        ),
         OfflineSpeechModel(
             id = HINDI_VOSK_ID,
             displayName = "Hindi (Vosk small)",
@@ -46,13 +56,17 @@ object OfflineSpeechModels {
     fun find(id: String): OfflineSpeechModel? = all.firstOrNull { it.id == id }
 }
 
-internal enum class OfflineSpeechBackend { HINDI_VOSK, ENGLISH_VOSK, KANNADA_SHERPA }
+internal enum class OfflineSpeechBackend { HINDI_VOSK, ENGLISH_VOSK, KANNADA_SHERPA, SHRUTI_NEEDLE }
 
-/** Kannada is the new-install default; Hindi and English remain explicit alternate selections. */
+/** Shruti is the new-install Kannada default; existing Hindi and experimental IndicConformer choices remain selectable. */
 internal object OfflineSpeechModelSelector {
     fun select(modelId: String, enableKannada: Boolean = true): OfflineSpeechBackend = when (modelId) {
         OfflineSpeechModels.HINDI_VOSK_ID -> OfflineSpeechBackend.HINDI_VOSK
         OfflineSpeechModels.ENGLISH_VOSK_ID -> OfflineSpeechBackend.ENGLISH_VOSK
+        OfflineSpeechModels.SHRUTI_NEEDLE_ID -> {
+            check(enableKannada) { "Kannada recognition is disabled for this capture." }
+            OfflineSpeechBackend.SHRUTI_NEEDLE
+        }
         OfflineSpeechModels.KANNADA_INDICCONFORMER_ID -> {
             check(enableKannada) { "Kannada recognition is experimental; select Hindi or English manually if it is unsuitable on this device." }
             OfflineSpeechBackend.KANNADA_SHERPA

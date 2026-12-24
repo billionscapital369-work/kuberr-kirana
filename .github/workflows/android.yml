@@ -27,7 +27,7 @@ jobs:
       - name: Install pinned Android SDK components
         shell: pwsh
         run: |
-          sdkmanager.bat "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager.bat "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.3.13750724" "cmake;3.31.6"
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -71,6 +71,10 @@ jobs:
           }
           Write-Host "VAANI_GATED_ACCESS_CONFIRMED"
           
+      - name: Fetch and verify pinned Shruti model and Needle ARM64 library
+        shell: bash
+        run: bash scripts/prepare-shruti-artifacts.sh
+
       - name: Fetch and verify pinned offline Kannada and Indian English models
         shell: bash
         run: bash scripts/prepare-kannada-model.sh
@@ -101,6 +105,10 @@ jobs:
           }
 
           $expected = @{
+            "assets/models/shruti-kannada.cact" = @{
+              Bytes = 29742447
+              Sha256 = "492cdfdea934061edfefd14f2bd1e0255468adc8d0f0e3e9c2847cee69d5d5d8"
+            }
             "assets/kannada-indicconformer/model.int8.onnx" = @{
               Bytes = 140337395
               Sha256 = "16d950f36cfdb01eecc827dfa7b153562fff7e0aa4a81f6fe3011fa061a352d2"
@@ -117,6 +125,11 @@ jobs:
 
           $zip = [System.IO.Compression.ZipFile]::OpenRead($apkFiles[0].FullName)
           try {
+            $nativeEntry = $zip.GetEntry("lib/arm64-v8a/libkuberr_needle_jni.so")
+            if ($null -eq $nativeEntry -or $nativeEntry.Length -le 0) {
+              throw "APK is missing the Shruti ARM64 JNI library."
+            }
+            Write-Host "VERIFIED lib/arm64-v8a/libkuberr_needle_jni.so ($($nativeEntry.Length) bytes)"
             foreach ($entryName in $expected.Keys) {
               $entry = $zip.GetEntry($entryName)
               if ($null -eq $entry) {
