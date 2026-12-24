@@ -17,9 +17,9 @@ class BillingLanguageTest {
     }
 
     @Test fun voicePreferenceIsIndependentAndPreservesSupportedSavedChoice() {
-        assertEquals(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, resolveVoicePreference(null))
+        assertEquals(OfflineSpeechModels.SHRUTI_NEEDLE_ID, resolveVoicePreference(null))
         assertEquals(OfflineSpeechModels.HINDI_VOSK_ID, resolveVoicePreference(OfflineSpeechModels.HINDI_VOSK_ID))
-        assertEquals(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, resolveVoicePreference("english-not-installed"))
+        assertEquals(OfflineSpeechModels.SHRUTI_NEEDLE_ID, resolveVoicePreference("english-not-installed"))
     }
 
     @Test fun sellingNavigationAndCoreActionsAreLocalizedForEveryDisplayLanguage() {

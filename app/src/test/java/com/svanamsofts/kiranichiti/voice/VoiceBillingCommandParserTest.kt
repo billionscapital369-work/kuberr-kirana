@@ -14,34 +14,46 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class VoiceBillingCommandParserTest {
-    @Test fun HindiVoskRemainsAvailableAndKannadaRequiresExplicitAdapterEnablement() {
+    @Test fun ShrutiIsDefaultHindiVoskRemainsAvailableAndIndicConformerRequiresExplicitEnablement() {
+        assertEquals(
+            OfflineSpeechBackend.SHRUTI_NEEDLE,
+            OfflineSpeechModelSelector.select(OfflineSpeechModels.SHRUTI_NEEDLE_ID),
+        )
         assertEquals(
             OfflineSpeechBackend.HINDI_VOSK,
             OfflineSpeechModelSelector.select(OfflineSpeechModels.HINDI_VOSK_ID),
         )
-        assertEquals(OfflineSpeechBackend.KANNADA_SHERPA,
-            OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, enableKannada = true))
+        assertEquals(
+            OfflineSpeechBackend.KANNADA_SHERPA,
+            OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, enableKannada = true),
+        )
         assertThrows(IllegalStateException::class.java) {
-            OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID)
+            OfflineSpeechModelSelector.select(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID, enableKannada = false)
         }
         assertTrue(OfflineSpeechModels.all.none { "urdu" in it.displayName.lowercase() })
         assertTrue(OfflineSpeechModels.all.none { SpeechLanguage.MIXED_HI_KN_EN in it.languages })
-        assertTrue(OfflineSpeechModels.find("indicconformer-kn")!!.availableOffline)
+        assertFalse(OfflineSpeechModels.find(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID)!!.availableOffline)
         assertEquals(44_458_845L, OfflineSpeechModels.find(OfflineSpeechModels.HINDI_VOSK_ID)!!.archiveBytes)
     }
 
     @Test fun candidateModelCoverageDoesNotConflateEnglishKannadaOrCodeSwitching() {
-        val kannada = OfflineSpeechModels.find("indicconformer-kn")!!
-        val english = OfflineSpeechModels.find("vosk-en-in")!!
+        val shruti = OfflineSpeechModels.find(OfflineSpeechModels.SHRUTI_NEEDLE_ID)!!
+        val kannada = OfflineSpeechModels.find(OfflineSpeechModels.KANNADA_INDICCONFORMER_ID)!!
+        val english = OfflineSpeechModels.find(OfflineSpeechModels.ENGLISH_VOSK_ID)!!
         val hinglish = OfflineSpeechModels.find("hinglish")!!
 
+        assertEquals(
+            setOf(SpeechLanguage.KANNADA, SpeechLanguage.ENGLISH, SpeechLanguage.MIXED_KN_EN),
+            shruti.languages,
+        )
         assertEquals(setOf(SpeechLanguage.KANNADA), kannada.languages)
         assertEquals(setOf(SpeechLanguage.ENGLISH), english.languages)
         assertEquals(
             setOf(SpeechLanguage.HINDI, SpeechLanguage.ENGLISH, SpeechLanguage.MIXED_HI_EN),
             hinglish.languages,
         )
-        assertTrue(kannada.availableOffline)
+        assertTrue(shruti.availableOffline)
+        assertFalse(kannada.availableOffline)
         assertFalse(english.availableOffline)
         assertFalse(hinglish.availableOffline)
         assertTrue(hinglish.languages.none { it == SpeechLanguage.MIXED_HI_KN_EN })
@@ -70,6 +82,19 @@ class VoiceBillingCommandParserTest {
             assertEquals(expectedUnit, command.unit)
             assertEquals(spoken, command.transcript)
             assertTrue(command.name.isNotBlank())
+        }
+    }
+
+    @Test fun quantityAndUnitAreRecognizedBeforeOrAfterTheItemName() {
+        val quantityFirst = VoiceBillingCommandParser.parse("5 kilo akki") as VoiceBillingCommand.AddItem
+        val itemFirst = VoiceBillingCommandParser.parse("akki 5 kilo") as VoiceBillingCommand.AddItem
+
+        listOf(quantityFirst, itemFirst).forEach { command ->
+            assertEquals("akki", command.name)
+            assertEquals(5L, command.quantity)
+            assertEquals(MeasureUnit.KILOGRAM, command.unit)
+            assertNull(command.unitPricePaise)
+            assertNull(command.lineTotalPaise)
         }
     }
 
