@@ -48,6 +48,8 @@ import com.svanamsofts.kiranichiti.database.BillingRepository
 import com.svanamsofts.kiranichiti.database.DatabaseProvider
 import com.svanamsofts.kiranichiti.database.SavedBill
 import com.svanamsofts.kiranichiti.printing.BluetoothEscPosPrinter
+import com.svanamsofts.kiranichiti.printing.NetworkEscPosPrinter
+import com.svanamsofts.kiranichiti.printing.NetworkPrinterConfig
 import com.svanamsofts.kiranichiti.printing.Receipt
 import com.svanamsofts.kiranichiti.printing.ReceiptPdf
 import com.svanamsofts.kiranichiti.printing.formatRupees
@@ -676,6 +678,12 @@ private fun BillingScreen(repository: BillingRepository) {
                             notice = result.fold({ "Print sent." }, { it.message ?: "Printer failed. Reconnect and retry." })
                         }
                     },
+                    onNetworkPrint = { r, host, port, width ->
+                        scope.launch {
+                            val result = runCatching { printNetworkReceipt(context, r, host, port, width) }
+                            notice = result.fold({ "LAN/Wi-Fi print sent." }, { it.message ?: "Network printer failed. Check the printer IP, same LAN, and port." })
+                        }
+                    },
                 )
                 notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             } else if (checkoutOpen) {
@@ -1294,6 +1302,15 @@ private fun BillingScreen(repository: BillingRepository) {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.secondary,
                                 )
+                                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("Voice model availability in this APK", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("Hindi · Vosk small — bundled offline model (44.5 MB compressed); ready after first model preparation.", style = MaterialTheme.typography.bodySmall)
+                                        Text("Kannada · IndicConformer — experimental; tokenizer is bundled, but the 140 MB acoustic model pack is not. Install a verified model pack before recognition.", style = MaterialTheme.typography.bodySmall)
+                                        Text("Indian English · Vosk small — selectable, but its model archive is not bundled in this repository build; recognition requires the model pack.", style = MaterialTheme.typography.bodySmall)
+                                        Text("Mixed Hindi + English is planned only; no mixed-language model is installed. Urdu is not supported.", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                                 if (!voiceModelChangeEnabled) Text("Finish or cancel the current voice capture and review queued results before changing the model.", style = MaterialTheme.typography.bodySmall)
                                 Text(billingText(displayLanguage, "catalogue"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(billingText(displayLanguage, "no_catalogue"), style = MaterialTheme.typography.bodySmall)
@@ -1661,12 +1678,16 @@ private fun ReceiptPanel(
     onShare: (String?) -> Unit,
     onOpenWhatsApp: (String) -> Unit,
     onPrint: (Receipt, BluetoothDevice, Int) -> Unit,
+    onNetworkPrint: (Receipt, String, Int, Int) -> Unit,
 ) {
     val context = LocalContext.current
     var phone by remember { mutableStateOf("") }
     var showPrinters by remember { mutableStateOf(false) }
     var paired by remember { mutableStateOf(emptyList<BluetoothDevice>()) }
     var widthDots by remember { mutableIntStateOf(384) }
+    val savedNetworkConfig = remember(context) { NetworkEscPosPrinter.loadConfig(context) }
+    var networkHost by remember { mutableStateOf(savedNetworkConfig.host) }
+    var networkPort by remember { mutableStateOf(savedNetworkConfig.port.toString()) }
     var printerError by remember { mutableStateOf<String?>(null) }
     fun loadPrinters() {
         val adapter = BluetoothAdapter.getDefaultAdapter()
@@ -1694,6 +1715,20 @@ private fun ReceiptPanel(
             permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
         else loadPrinters()
     }, modifier = Modifier.fillMaxWidth()) { Text("Select printer and print") }
+    Text("Optional LAN / Wi-Fi thermal printer (raw ESC/POS TCP)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    OutlinedTextField(value = networkHost, onValueChange = { networkHost = it }, label = { Text("Printer IP address or hostname") }, placeholder = { Text("e.g. 192.168.1.50") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = networkPort, onValueChange = { networkPort = it.filter(Char::isDigit).take(5) }, label = { Text("TCP port (default 9100)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedButton(
+        onClick = {
+            val port = networkPort.toIntOrNull()
+            if (networkHost.isBlank()) printerError = "Enter the printer IP address or hostname."
+            else if (port == null || port !in 1..65535) printerError = "Enter a valid TCP port (1–65535)."
+            else { printerError = null; onNetworkPrint(receipt, networkHost.trim(), port, widthDots) }
+        },
+        enabled = networkHost.isNotBlank() && networkPort.isNotBlank(),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Print over LAN / Wi-Fi") }
+    Text("Supports raw ESC/POS TCP only (normally port 9100). Not IPP, AirPrint or Mopria.", style = MaterialTheme.typography.bodySmall)
     printerError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     TextButton(onClick = onBack) { Text("Back") }
     if (showPrinters) AlertDialog(
@@ -1787,6 +1822,18 @@ private suspend fun printReceipt(receipt: Receipt, device: BluetoothDevice, widt
     val adapter = BluetoothAdapter.getDefaultAdapter() ?: error("Bluetooth is not available on this device")
     val printer = BluetoothEscPosPrinter(adapter, widthDots)
     try { printer.connect(device); printer.print(receipt) } finally { printer.disconnect() }
+}
+
+private suspend fun printNetworkReceipt(
+    context: android.content.Context,
+    receipt: Receipt,
+    host: String,
+    port: Int,
+    widthDots: Int,
+) = withContext(Dispatchers.IO) {
+    val config = NetworkPrinterConfig(host = host, port = port, widthDots = widthDots).validate().getOrThrow()
+    NetworkEscPosPrinter(config).print(receipt).getOrThrow()
+    NetworkEscPosPrinter.saveConfig(context, config)
 }
 
 private fun Long.toRupeesText(): String = "%d.%02d".format(this / 100, this % 100)
