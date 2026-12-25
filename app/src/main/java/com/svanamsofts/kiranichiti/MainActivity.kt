@@ -535,16 +535,18 @@ private fun BillingScreen(repository: BillingRepository) {
                         pendingProductConfirmation = true
                         voiceDraftActive = true
                         draftSpokenText = text
-                        voiceMessage = "Recognized ${text.trim()}. Accept it in the item row, then enter quantity and unit."
+                        voiceMessage = "Recognized ${text.trim()}. Add quantity and unit in Item, e.g. akki 5 kilo, then Accept."
                         scope.launch { kotlinx.coroutines.delay(80); itemFocusRequester.requestFocus() }
                         return@final
                     }
-                    if (correctingLineId == null && activeCell == "qty" && itemName.isNotBlank()) {
+                    if (correctingLineId == null && activeCell == "item" && itemName.isNotBlank()) {
                         when (val parsed = VoiceBillingCommandParser.parse("$itemName $text")) {
                             is VoiceBillingCommand.AddItem -> {
                                 stagedQueuedVoiceResultId = currentlyProcessingVoiceResultId
+                                itemName = parsed.name
                                 quantity = parsed.quantity.toString()
                                 selectedUnit = parsed.unit
+                                selectedRateUnitBasis = parsed.rateUnitBasis
                                 activeCell = "rate"
                                 voiceMessage = "Quantity ${parsed.quantity} ${parsed.unit.label} recognized. Enter or speak the rate."
                                 scope.launch { rateFocusRequester.requestFocus() }
