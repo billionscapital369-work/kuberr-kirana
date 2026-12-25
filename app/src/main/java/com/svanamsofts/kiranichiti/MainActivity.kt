@@ -801,8 +801,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             Column {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(line.name + if (line.lineId in pendingVoiceIds) " · CHECK" else "", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    Text("${line.quantity} ${line.unit.label}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    Text("${line.name} · ${line.quantity} ${line.unit.label}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
                                 }
                                 var rateDraft by remember(line.lineId, line.unitPricePaise, line.lineTotalPaise) { mutableStateOf((line.unitPricePaise ?: line.lineTotalPaise)?.toRupeesText().orEmpty()) }
                                 var rateWasFocused by remember(line.lineId) { mutableStateOf(false) }
@@ -830,9 +829,6 @@ private fun BillingScreen(repository: BillingRepository) {
                                 )
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                if (line.lineId in pendingVoiceIds) {
-                                    TextButton(onClick = { pendingVoiceIds = pendingVoiceIds - line.lineId; voiceAdditionHistory.confirm(line.lineId); voiceMessage = "${line.name} confirmed." }) { Text("Confirm", maxLines = 1, softWrap = false) }
-                                }
                                 TextButton(onClick = {
                                     captureGuard.invalidate()
                                     if (voiceListening) voiceSession.cancelListening()
@@ -1042,29 +1038,6 @@ private fun BillingScreen(repository: BillingRepository) {
                     voiceMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 2) }
                 }
                     }
-                    item {
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("DISCOUNT & ADJUSTMENT", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(discountText, { discountText = it }, label = { Text("Discount (₹)") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                                    OutlinedTextField(adjustmentText, { adjustmentText = it }, label = { Text("Adjustment / return (₹)") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                                }
-                                OutlinedButton(onClick = {
-                                    val discount = runCatching { parseRupeesPaise(discountText) ?: 0L }.getOrElse { notice = it.message; return@OutlinedButton }
-                                    val adjustment = runCatching { parseSignedRupeesPaise(adjustmentText) }.getOrElse { notice = it.message; return@OutlinedButton }
-                                    runCatching {
-                                        require(discount <= bill.subtotalPaise) { "Discount cannot exceed currently priced subtotal" }
-                                        bill.copy(discountPaise = discount, adjustmentPaise = adjustment)
-                                    }.onSuccess { changed ->
-                                        bill = changed
-                                        scope.launch { runCatching { repository.save(changed, shopName = shopName, details = "Totals adjusted") }.onFailure { notice = it.message } }
-                                        notice = "Bill totals saved."
-                                    }.onFailure { notice = it.message }
-                                }, modifier = Modifier.fillMaxWidth()) { Text("Apply discount and adjustment", maxLines = 1, softWrap = false) }
-                            }
-                        }
-                    }
                     if (bill.removedLines.isNotEmpty()) {
                         item { Text("REMOVED ITEMS", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary) }
                         items(bill.removedLines, key = { "removed-${it.lineId}" }) { removed ->
@@ -1118,7 +1091,7 @@ private fun BillingScreen(repository: BillingRepository) {
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        Text("Subtotal ${bill.subtotalPaise.formatRupees()} · Discount ${bill.discountPaise.formatRupees()} · Adjustment ${bill.adjustmentPaise.toSignedRupeesText()}", style = MaterialTheme.typography.bodySmall)
+                        Text("Subtotal ${bill.subtotalPaise.formatRupees()}", style = MaterialTheme.typography.bodySmall)
                         if (bill.lines.any { it.priceStatus == PriceStatus.PRICE_REQUIRED }) {
                             Text("${bill.lines.count { it.priceStatus == PriceStatus.PRICE_REQUIRED }} item(s) need a seller-confirmed price", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
@@ -1794,8 +1767,6 @@ private fun Receipt.toDisplayString(): String = buildString {
     appendLine("Bill $billNumber"); appendLine(dateTime)
     items.forEach { appendLine("${it.name} — ${it.quantity} ${it.unitLabel} — ${it.amountPaise?.formatRupees() ?: "PRICE REQUIRED"}") }
     appendLine("Subtotal ${subtotalPaise.formatRupees()}")
-    appendLine("Discount ${discountPaise.formatRupees()}")
-    appendLine("Adjustment ${adjustmentPaise.formatRupees()}")
     appendLine("TOTAL ${totalPaise.formatRupees()}")
     payments.forEach { appendLine("${it.mode}: ${it.amountPaise.formatRupees()}") }
     appendLine("Amount received ${receivedPaise.formatRupees()}")
