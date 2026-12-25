@@ -119,15 +119,12 @@ private fun BillingScreen(repository: BillingRepository) {
     val queuedVoiceResults = remember { BoundedVoiceResultQueue(capacity = 8) }
     var voiceQueueRevision by remember { mutableIntStateOf(0) }
     val itemFocusRequester = remember { FocusRequester() }
-    val quantityFocusRequester = remember { FocusRequester() }
     val rateFocusRequester = remember { FocusRequester() }
     val totalFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var priceText by remember { mutableStateOf("") }
     val queuedVoicePending = remember(voiceQueueRevision) { queuedVoiceResults.hasPending() }
     val draftHasContent = itemName.isNotBlank() || quantity.isNotBlank() || selectedUnit != null || priceText.isNotBlank() || lineTotalText.isNotBlank() || draftLineTotalPaise != null || queuedVoicePending
-    var discountText by remember { mutableStateOf("") }
-    var adjustmentText by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     var selectedPage by remember { mutableStateOf(1) }
     val installationId = remember(context) { InstallationIdentity(context).getOrCreate() }
@@ -435,10 +432,10 @@ private fun BillingScreen(repository: BillingRepository) {
                 draftLineTotalPaise = amountPaise
                 lineTotalText = amountPaise.toRupeesText()
                 lineTotalConfirmed = false
-                activeCell = "total"
+                activeCell = "rate"
                 stagedQueuedVoiceResultId = currentlyProcessingVoiceResultId
-                voiceMessage = "Line total recognized as ₹${lineTotalText}. Confirm it, then Apply."
-                scope.launch { totalFocusRequester.requestFocus() }
+                voiceMessage = "Line total recognized as ₹${lineTotalText}. Press Accept to add the item."
+                scope.launch { rateFocusRequester.requestFocus() }
                 return@final
             }
         }
@@ -467,12 +464,11 @@ private fun BillingScreen(repository: BillingRepository) {
                     return@final
                 }
                 is VoiceBillingCommand.SetBillDiscount, is VoiceBillingCommand.SetBillAdjustment -> {
-                    voicePreview = previewVoiceCommand(bill, command, selectedBillLineId)
+                    voiceMessage = "Discount and adjustment are not used in this billing screen."
                     captureGuard.invalidate()
                     voiceSession.cancelListening()
                     voiceListening = false
                     voiceProcessing = false
-                    voiceMessage = "Review the proposed bill-level total change before confirming."
                     return@final
                 }
                 is VoiceBillingCommand.AddItems -> {
@@ -852,7 +848,7 @@ private fun BillingScreen(repository: BillingRepository) {
                                         pendingVoiceIds = pendingVoiceIds - line.lineId
                                         bill = updated
                                         scope.launch { runCatching { repository.save(updated, shopName = shopName, eventType = "ITEM_REMOVED", details = "Removed ${line.name}", lineId = line.lineId) }.onFailure { notice = it.message } }
-                                    }.onFailure { notice = it.message ?: "Cannot remove item with current discount/adjustment." }
+                                    }.onFailure { notice = it.message ?: "Cannot remove this item." }
                                 }) { Text("Remove", maxLines = 1, softWrap = false) }
                             }
                             }
@@ -953,20 +949,21 @@ private fun BillingScreen(repository: BillingRepository) {
                     }
                     item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        var unitExpanded by remember { mutableStateOf(false) }
-                        val amountPreview = runCatching {
-                            draftLineTotalPaise?.let { return@runCatching it.formatRupees() }
-                            val q = quantity.toLongOrNull() ?: return@runCatching null
-                            if (selectedUnit == null) return@runCatching null
-                            val price = parseRupeesPaise(priceText) ?: return@runCatching null
-                            if ((selectedUnit == MeasureUnit.GRAM && selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) || (selectedUnit == MeasureUnit.MILLILITRE && selectedRateUnitBasis == RateUnitBasis.PER_LITRE)) java.math.BigDecimal.valueOf(q).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact().formatRupees() else Math.multiplyExact(q, price).formatRupees()
-                        }.getOrNull()
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = itemName,
                                 onValueChange = { corrected -> itemName = corrected; recognizedItemCommand = recognizedItemCommand?.let { parsed -> runCatching { com.svanamsofts.kiranichiti.voice.correctRecognizedItemName(parsed, corrected) }.getOrNull() } },
                                 placeholder = { Text("Item ${bill.lines.size + 1}", maxLines = 1) },
-                                modifier = Modifier.weight(1f).height(54.dp).border(if (activeCell == "item") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(itemFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "item" },
+                                modifier = Modifier.weight(1f).height(54.dp).border(if (activeCell == "item") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(itemFocusRequester).onFocusChanged { focus ->
+                                    if (focus.isFocused) activeCell = "item" else {
+                                        val parsed = itemName.trim().takeIf { it.isNotBlank() }?.let { VoiceBillingCommandParser.parse(it) as? VoiceBillingCommand.AddItem }
+                                        if (parsed != null && (quantity.isBlank() || selectedUnit == null)) {
+                                            itemName = parsed.name; quantity = parsed.quantity.toString(); selectedUnit = parsed.unit; selectedRateUnitBasis = parsed.rateUnitBasis
+                                            if (priceText.isBlank()) parsed.unitPricePaise?.let { priceText = it.toRupeesText() }
+                                            if (draftLineTotalPaise == null && parsed.lineTotalPaise != null) { draftLineTotalPaise = parsed.lineTotalPaise; lineTotalText = parsed.lineTotalPaise.toRupeesText(); lineTotalConfirmed = true }
+                                        }
+                                    }
+                                },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(onNext = { rateFocusRequester.requestFocus() }),
