@@ -350,28 +350,23 @@ private fun BillingScreen(repository: BillingRepository) {
     }
     val activeQueuedVoiceResult = remember(voiceQueueRevision) { queuedVoiceResults.active() }
     val commitDraftItem: () -> Unit = {
+        val typedItem = itemName.trim().takeIf { it.isNotBlank() }?.let { VoiceBillingCommandParser.parse(it) as? VoiceBillingCommand.AddItem }
+        if ((quantity.isBlank() || selectedUnit == null) && typedItem != null) {
+            itemName = typedItem.name
+            quantity = typedItem.quantity.toString()
+            selectedUnit = typedItem.unit
+            selectedRateUnitBasis = typedItem.rateUnitBasis
+            if (priceText.isBlank()) typedItem.unitPricePaise?.let { priceText = it.toRupeesText() }
+            if (draftLineTotalPaise == null && typedItem.lineTotalPaise != null) { draftLineTotalPaise = typedItem.lineTotalPaise; lineTotalText = typedItem.lineTotalPaise.toRupeesText(); lineTotalConfirmed = true }
+        }
         val currentQuantity = quantity.toLongOrNull()
         val currentPrice = runCatching { parseRupeesPaise(priceText) }
-        if (activeQueuedVoiceResult != null && stagedQueuedVoiceResultId != activeQueuedVoiceResult.id) {
-            notice = "Review, correct or reject the queued transcript before adding this row."
-        } else if (pendingProductConfirmation) {
-            notice = "Accept or reject the recognized product before adding the row."
-        } else if (draftLineTotalPaise != null && !lineTotalConfirmed) {
-            notice = "Confirm the explicitly spoken line total before adding the row."
-        } else if (itemName.isBlank() || currentQuantity == null || currentQuantity <= 0 || selectedUnit == null) {
-            notice = "Enter an item name, positive quantity and unit."
-        } else if (lineTotalText.isNotBlank() && draftLineTotalPaise == null) {
-            notice = "Enter a valid line total or clear the Total field."
-        } else if (currentPrice.isFailure) {
-            notice = currentPrice.exceptionOrNull()?.message ?: "Enter a valid rate."
-        } else {
-            val line = BillLine(
-                name = itemName.trim(),
-                originalSpokenText = draftSpokenText,
-                quantity = currentQuantity,
-                unit = requireNotNull(selectedUnit),
-                rateUnitBasis = selectedRateUnitBasis,
-            ).let { draft -> when {
+        if (activeQueuedVoiceResult != null && stagedQueuedVoiceResultId != activeQueuedVoiceResult.id) notice = "Review or reject the queued transcript before adding this row."
+        else if (itemName.isBlank() || currentQuantity == null || currentQuantity <= 0 || selectedUnit == null) notice = "Enter the item, quantity and unit together in Item, e.g. akki 5 kilo."
+        else if (lineTotalText.isNotBlank() && draftLineTotalPaise == null) notice = "Enter a valid line total or clear the total phrase."
+        else if (currentPrice.isFailure) notice = currentPrice.exceptionOrNull()?.message ?: "Enter a valid rate."
+        else {
+            val line = BillLine(name = itemName.trim(), originalSpokenText = draftSpokenText, quantity = currentQuantity, unit = requireNotNull(selectedUnit), rateUnitBasis = selectedRateUnitBasis).let { draft -> when {
                 draftLineTotalPaise != null -> draft.confirmLineTotal(requireNotNull(draftLineTotalPaise))
                 currentPrice.getOrNull() != null -> draft.confirmPrice(requireNotNull(currentPrice.getOrNull()))
                 else -> draft
@@ -379,27 +374,15 @@ private fun BillingScreen(repository: BillingRepository) {
             runCatching { bill.add(line) }.onSuccess { updated ->
                 bill = updated
                 if (voiceDraftActive) voiceAdditionHistory.record(line.lineId)
-                pendingProductConfirmation = false
-                recognizedItemCommand = null
-                voiceDraftActive = false
-                draftSpokenText = null
-                draftLineTotalPaise = null
-                lineTotalText = ""
-                lineTotalConfirmed = false
-                itemName = ""
-                quantity = ""
-                selectedUnit = null
-                selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT
-                priceText = ""
-                activeCell = "item"
+                pendingProductConfirmation = false; recognizedItemCommand = null; voiceDraftActive = false; draftSpokenText = null
+                draftLineTotalPaise = null; lineTotalText = ""; lineTotalConfirmed = false; itemName = ""; quantity = ""; selectedUnit = null
+                selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; priceText = ""; activeCell = "item"
                 if (queuedVoiceResults.active() != null) resolveQueuedResultHandler.value(true)
                 notice = if (line.priceStatus == PriceStatus.PRICE_REQUIRED) "Item added. Seller-confirmed rate is required before checkout." else "Item added."
                 focusManager.clearFocus()
                 scope.launch {
-                    runCatching { repository.save(updated, shopName = shopName, details = "Added ${line.name}", lineId = line.lineId) }
-                        .onFailure { notice = "Item is on screen but could not be saved: ${it.message}" }
-                    kotlinx.coroutines.delay(80)
-                    itemFocusRequester.requestFocus()
+                    runCatching { repository.save(updated, shopName = shopName, details = "Added ${line.name}", lineId = line.lineId) }.onFailure { notice = "Item is on screen but could not be saved: ${it.message}" }
+                    kotlinx.coroutines.delay(80); itemFocusRequester.requestFocus()
                 }
             }.onFailure { notice = it.message ?: "The item was not added." }
         }
@@ -980,90 +963,27 @@ private fun BillingScreen(repository: BillingRepository) {
                             val price = parseRupeesPaise(priceText) ?: return@runCatching null
                             if ((selectedUnit == MeasureUnit.GRAM && selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) || (selectedUnit == MeasureUnit.MILLILITRE && selectedRateUnitBasis == RateUnitBasis.PER_LITRE)) java.math.BigDecimal.valueOf(q).multiply(java.math.BigDecimal.valueOf(price)).divide(java.math.BigDecimal.valueOf(1000), 0, java.math.RoundingMode.HALF_UP).longValueExact().formatRupees() else Math.multiplyExact(q, price).formatRupees()
                         }.getOrNull()
-                        val catalogueMatches = if (itemName.isBlank()) emptyList() else catalogue
-                            .filter { it.name.contains(itemName.trim(), ignoreCase = true) }
-                            .take(6)
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.fillMaxWidth()) {
-                                    OutlinedTextField(
-                                        value = itemName,
-                                        onValueChange = { corrected ->
-                                            itemName = corrected
-                                            recognizedItemCommand = recognizedItemCommand?.let { parsed -> runCatching { com.svanamsofts.kiranichiti.voice.correctRecognizedItemName(parsed, corrected) }.getOrNull() }
-                                            catalogueSuggestionsOpen = corrected.isNotBlank()
-                                        },
-                                        placeholder = { Text("Item ${bill.lines.size + 1}", maxLines = 1) },
-                                        modifier = Modifier.fillMaxWidth().height(54.dp).border(if (activeCell == "item") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(itemFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "item" },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                        keyboardActions = KeyboardActions(onNext = { quantityFocusRequester.requestFocus() }),
-                                    )
-                                    DropdownMenu(expanded = catalogueSuggestionsOpen && activeCell == "item" && itemName.isNotBlank() && catalogueMatches.isNotEmpty(), onDismissRequest = { catalogueSuggestionsOpen = false }) {
-                                        catalogueMatches.forEach { product ->
-                                            DropdownMenuItem(text = { Text("${product.name} · ${MeasureUnit.valueOf(product.unit).label}") }, onClick = {
-                                                itemName = product.name
-                                                catalogueSuggestionsOpen = false
-                                                if (selectedUnit == null) selectedUnit = MeasureUnit.valueOf(product.unit)
-                                                if (priceText.isBlank() && draftLineTotalPaise == null) { priceText = product.defaultRatePaise.toRupeesText(); selectedRateUnitBasis = runCatching { RateUnitBasis.valueOf(product.defaultRateBasis) }.getOrDefault(RateUnitBasis.PER_SELECTED_UNIT) }
-                                                pendingProductConfirmation = false
-                                                voiceDraftActive = false
-                                                draftSpokenText = null
-                                                activeCell = "qty"
-                                                quantityFocusRequester.requestFocus()
-                                            })
-                                        }
-                                    }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedTextField(
-                                        value = quantity,
-                                        onValueChange = { quantity = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                        placeholder = { Text("Qty", maxLines = 1) },
-                                        modifier = Modifier.width(88.dp).height(50.dp).focusRequester(quantityFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "qty" },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                                        keyboardActions = KeyboardActions(onNext = { rateFocusRequester.requestFocus() }),
-                                    )
-                                    var unitExpanded by remember { mutableStateOf(false) }
-                                    Box {
-                                        TextButton(onClick = { unitExpanded = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(selectedUnit?.label ?: "Unit", maxLines = 1, softWrap = false) }
-                                        DropdownMenu(expanded = unitExpanded, onDismissRequest = { unitExpanded = false }) {
-                                            MeasureUnit.entries.forEach { unit ->
-                                                DropdownMenuItem(text = { Text(unit.label) }, onClick = {
-                                                    selectedUnit = unit
-                                                    if ((unit == MeasureUnit.GRAM && selectedRateUnitBasis == RateUnitBasis.PER_LITRE) || (unit == MeasureUnit.MILLILITRE && selectedRateUnitBasis == RateUnitBasis.PER_KILOGRAM) || (unit != MeasureUnit.GRAM && unit != MeasureUnit.MILLILITRE)) selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT
-                                                    unitExpanded = false
-                                                    rateFocusRequester.requestFocus()
-                                                })
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                OutlinedTextField(
-                                    value = priceText,
-                                    onValueChange = { priceText = it; if (it.isNotBlank()) { draftLineTotalPaise = null; lineTotalText = ""; lineTotalConfirmed = false } },
-                                    placeholder = { Text("Rate ₹", maxLines = 1, softWrap = false) },
-                                    modifier = Modifier.fillMaxWidth().height(54.dp).border(if (activeCell == "rate") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(rateFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "rate" },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { commitDraftItem() }),
-                                )
-                                if (selectedUnit == MeasureUnit.GRAM || selectedUnit == MeasureUnit.MILLILITRE) {
-                                    var rateBasisMenu by remember { mutableStateOf(false) }
-                                    Box(Modifier.align(Alignment.End)) {
-                                        TextButton(onClick = { rateBasisMenu = true }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) { Text(when (selectedRateUnitBasis) { RateUnitBasis.PER_KILOGRAM -> "per kg"; RateUnitBasis.PER_LITRE -> "per L"; else -> if (selectedUnit == MeasureUnit.GRAM) "per g" else "per ml" }, maxLines = 1, softWrap = false) }
-                                        DropdownMenu(expanded = rateBasisMenu, onDismissRequest = { rateBasisMenu = false }) {
-                                            DropdownMenuItem(text = { Text("Rate per gram") }, onClick = { selectedRateUnitBasis = RateUnitBasis.PER_SELECTED_UNIT; rateBasisMenu = false })
-                                            DropdownMenuItem(text = { Text(if (selectedUnit == MeasureUnit.GRAM) "Rate per kilogram" else "Rate per litre") }, onClick = { selectedRateUnitBasis = if (selectedUnit == MeasureUnit.GRAM) RateUnitBasis.PER_KILOGRAM else RateUnitBasis.PER_LITRE; rateBasisMenu = false })
-                                        }
-                                    }
-                                }
-                                draftLineTotalPaise?.let { Text("Line total ${it.formatRupees()}", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
-                            }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = itemName,
+                                onValueChange = { corrected -> itemName = corrected; recognizedItemCommand = recognizedItemCommand?.let { parsed -> runCatching { com.svanamsofts.kiranichiti.voice.correctRecognizedItemName(parsed, corrected) }.getOrNull() } },
+                                placeholder = { Text("Item ${bill.lines.size + 1}", maxLines = 1) },
+                                modifier = Modifier.weight(1f).height(54.dp).border(if (activeCell == "item") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(itemFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "item" },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { rateFocusRequester.requestFocus() }),
+                            )
+                            OutlinedTextField(
+                                value = priceText,
+                                onValueChange = { priceText = it; if (it.isNotBlank()) { draftLineTotalPaise = null; lineTotalText = ""; lineTotalConfirmed = false } },
+                                placeholder = { Text("Rate ₹", maxLines = 1, softWrap = false) },
+                                modifier = Modifier.width(112.dp).height(54.dp).border(if (activeCell == "rate") 1.5.dp else 0.dp, MaterialTheme.colorScheme.secondary).focusRequester(rateFocusRequester).onFocusChanged { if (it.isFocused) activeCell = "rate" },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { commitDraftItem() }),
+                            )
                         }
+                        draftLineTotalPaise?.let { Text("Spoken total ₹${it.formatRupees()} · press Accept to confirm", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                         LaunchedEffect(bill.id, bill.lines.size, selectedPage) {
                             if (selectedPage == 1) itemFocusRequester.requestFocus()
                         }
