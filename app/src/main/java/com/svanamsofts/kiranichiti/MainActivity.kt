@@ -120,7 +120,6 @@ private fun BillingScreen(repository: BillingRepository) {
     var voiceQueueRevision by remember { mutableIntStateOf(0) }
     val itemFocusRequester = remember { FocusRequester() }
     val rateFocusRequester = remember { FocusRequester() }
-    val totalFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var priceText by remember { mutableStateOf("") }
     val queuedVoicePending = remember(voiceQueueRevision) { queuedVoiceResults.hasPending() }
@@ -657,8 +656,6 @@ private fun BillingScreen(repository: BillingRepository) {
             repository.load(openBills.first().id)?.let { saved ->
                 bill = saved.bill
                 shopName = saved.header.shopName
-                discountText = saved.bill.discountPaise.toRupeesText()
-                adjustmentText = saved.bill.adjustmentPaise.toSignedRupeesText()
             }
             restoredOnLaunch = true
         }
@@ -693,8 +690,6 @@ private fun BillingScreen(repository: BillingRepository) {
                         receipt = null
                         bill = Bill()
                         shopName = "KUBERR KIRANA"
-                        discountText = ""
-                        adjustmentText = ""
                         notice = null
                     },
                     onShare = { phone ->
@@ -882,8 +877,6 @@ private fun BillingScreen(repository: BillingRepository) {
                             voiceListening = false
                             voiceProcessing = false
                             voiceMessage = null
-                            discountText = ""
-                            adjustmentText = ""
                             notice = null
                         }) { Text(billingText(displayLanguage, "new_bill"), maxLines = 1, softWrap = false) }
                         Box {
@@ -895,8 +888,6 @@ private fun BillingScreen(repository: BillingRepository) {
                                         scope.launch { repository.load(saved.id)?.let {
                                             bill = it.bill
                                             shopName = it.header.shopName
-                                            discountText = it.bill.discountPaise.toRupeesText()
-                                            adjustmentText = it.bill.adjustmentPaise.toSignedRupeesText()
                                         } }
                                     })
                                 }
