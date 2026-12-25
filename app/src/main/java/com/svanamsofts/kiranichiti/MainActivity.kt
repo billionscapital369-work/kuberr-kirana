@@ -987,52 +987,6 @@ private fun BillingScreen(repository: BillingRepository) {
                         LaunchedEffect(bill.id, bill.lines.size, selectedPage) {
                             if (selectedPage == 1) itemFocusRequester.requestFocus()
                         }
-                        if (pendingProductConfirmation) {
-                            Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Recognized $itemName", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = {
-                                    pendingProductConfirmation = false
-                                    activeCell = when {
-                                        draftLineTotalPaise != null -> "total"
-                                        priceText.isNotBlank() -> "rate"
-                                        quantity.isNotBlank() && selectedUnit != null -> "rate"
-                                        else -> "qty"
-                                    }
-                                    if (queuedVoiceResults.active() != null) resolveQueuedResultHandler.value(true)
-                                    when (activeCell) {
-                                        "total" -> totalFocusRequester.requestFocus()
-                                        "rate" -> rateFocusRequester.requestFocus()
-                                        else -> quantityFocusRequester.requestFocus()
-                                    }
-                                }) { Text("✓ Accept") }
-                                TextButton(onClick = {
-                                    if (queuedVoiceResults.active() != null) rejectQueuedResultHandler.value()
-                                    else {
-                                        pendingProductConfirmation = false
-                                        voiceDraftActive = false
-                                        draftSpokenText = null
-                                        draftLineTotalPaise = null
-                                        lineTotalText = ""
-                                        lineTotalConfirmed = false
-                                        itemName = ""
-                                        quantity = ""
-                                        selectedUnit = null
-                                        priceText = ""
-                                        activeCell = "item"
-                                        itemFocusRequester.requestFocus()
-                                    }
-                                }) { Text("Reject") }
-                            }
-                        }
-                        draftLineTotalPaise?.let { spokenTotal ->
-                            Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Line total ${spokenTotal.formatRupees()}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { lineTotalConfirmed = true; lineTotalText = spokenTotal.toRupeesText() }) {
-                                    Text(if (lineTotalConfirmed) "✓ Total confirmed" else "Confirm total")
-                                }
-                            }
-                        }
-
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "Voice engine: ${OfflineSpeechModels.find(selectedVoiceModelId)?.displayName ?: selectedVoiceModelId}",
@@ -1044,74 +998,43 @@ private fun BillingScreen(repository: BillingRepository) {
                             Text("Change", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            enabled = !voicePreparing && !voiceProcessing && (!queuedVoicePending || voiceListening),
-                            onClick = {
-                                if (voiceListening) {
-                                    val stopped = runCatching { voiceSession.stopListening() }
-                                    voiceListening = false
-                                    voiceProcessing = stopped.isSuccess
-                                    if (stopped.isFailure) {
-                                        voiceSession.cancelListening()
-                                        voiceProcessing = false
-                                        voiceMessage = VoiceCaptureMessages.RECORDING_FAILED
-                                    } else voiceMessage = "Finalizing transcript…"
-                                } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                    voiceTranscript = ""
-                                    voiceMessage = null
-                                    startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it },
-                                        { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
-                                } else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            },
-                        ) {
-                            Text(
-                                when {
-                                    voiceListening -> "Stop Listening"
-                                    voicePreparing -> "Preparing…"
-                                    voiceProcessing -> "Processing…"
-                                    else -> "Start Listening"
-                                },
-                                maxLines = 1, softWrap = false, fontSize = 11.sp,
-                            )
-                        }
-                        OutlinedButton(
-                            modifier = Modifier.weight(1f),
-                            enabled = !voicePreparing && !voiceProcessing,
-                            onClick = {
-                                if (voiceListening || voicePreparing || voiceProcessing) {
-                                    captureGuard.invalidate()
-                                    voiceSession.cancelListening()
-                                    voiceListening = false
-                                    voicePreparing = false
-                                    voiceProcessing = false
-                                }
-                                if (queuedVoiceResults.active() != null) {
-                                    rejectQueuedResultHandler.value()
-                                } else {
-                                    voiceTranscript = ""
-                                    voiceMessage = null
-                                    pendingProductConfirmation = false
-                                    voiceDraftActive = false
-                                    draftSpokenText = null
-                                    draftLineTotalPaise = null
-                                    lineTotalText = ""
-                                    lineTotalConfirmed = false
-                                    itemName = ""
-                                    quantity = ""
-                                    selectedUnit = null
-                                    priceText = ""
-                                    activeCell = "item"
-                                    itemFocusRequester.requestFocus()
-                                }
-                            },
-                        ) { Text("Clear & Retry", maxLines = 1, softWrap = false, fontSize = 11.sp) }
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            enabled = itemName.isNotBlank() && !voiceListening && !voicePreparing && !voiceProcessing,
-                            onClick = commitDraftItem,
-                        ) { Text("Apply", maxLines = 1, softWrap = false, fontSize = 11.sp) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(modifier = Modifier.weight(1.15f), enabled = !voicePreparing && !voiceProcessing && (!queuedVoicePending || voiceListening), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp), onClick = {
+                            if (voiceListening) {
+                                val stopped = runCatching { voiceSession.stopListening() }; voiceListening = false; voiceProcessing = stopped.isSuccess
+                                if (stopped.isFailure) { voiceSession.cancelListening(); voiceProcessing = false; voiceMessage = VoiceCaptureMessages.RECORDING_FAILED } else voiceMessage = "Finalizing transcript…"
+                            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                voiceTranscript = ""; voiceMessage = null
+                                startOfflineVoiceRecording(voiceSession, scope, { voicePreparing = it }, { voiceListening = it }, { voiceProcessing = it }, { voiceMessage = it }, { lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false }, { captureGuard.setActiveCapture(it) }, { correctingLineId = null })
+                            } else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }) { Text(when { voiceListening -> "Stop Listening"; voicePreparing -> "Preparing…"; voiceProcessing -> "Processing…"; else -> "Start Listening" }, maxLines = 1, softWrap = false, fontSize = 9.sp) }
+                        OutlinedButton(modifier = Modifier.weight(1.2f), enabled = !voicePreparing && !voiceProcessing, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp), onClick = {
+                            if (voiceListening || voicePreparing || voiceProcessing) { captureGuard.invalidate(); voiceSession.cancelListening(); voiceListening = false; voicePreparing = false; voiceProcessing = false }
+                            if (queuedVoiceResults.active() != null) rejectQueuedResultHandler.value() else {
+                                voiceTranscript = ""; voiceMessage = null; pendingProductConfirmation = false; voiceDraftActive = false; draftSpokenText = null
+                                draftLineTotalPaise = null; lineTotalText = ""; lineTotalConfirmed = false; itemName = ""; quantity = ""; selectedUnit = null; priceText = ""; activeCell = "item"
+                                itemFocusRequester.requestFocus()
+                            }
+                        }) { Text("Clear & Retry", maxLines = 1, softWrap = false, fontSize = 9.sp) }
+                        Button(modifier = Modifier.weight(0.8f), enabled = itemName.isNotBlank() && !voiceListening && !voicePreparing && !voiceProcessing, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp), onClick = {
+                            if (pendingProductConfirmation) {
+                                pendingProductConfirmation = false
+                                if (quantity.isBlank() || selectedUnit == null) {
+                                    if (queuedVoiceResults.active() != null) resolveQueuedResultHandler.value(true)
+                                    voiceMessage = "Item accepted. Add quantity and unit in Item, e.g. akki 5 kilo."; activeCell = "item"; itemFocusRequester.requestFocus()
+                                } else if (priceText.isBlank() && draftLineTotalPaise == null) {
+                                    if (queuedVoiceResults.active() != null) resolveQueuedResultHandler.value(true)
+                                    activeCell = "rate"; voiceMessage = "Item accepted. Enter or say the rate, then press Accept to add it."; rateFocusRequester.requestFocus()
+                                } else { lineTotalConfirmed = true; commitDraftItem() }
+                            } else { lineTotalConfirmed = true; commitDraftItem() }
+                        }) { Text("Accept", maxLines = 1, softWrap = false, fontSize = 9.sp) }
+                        OutlinedButton(modifier = Modifier.weight(0.7f), enabled = itemName.isNotBlank() || pendingProductConfirmation || queuedVoicePending, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp), onClick = {
+                            if (queuedVoiceResults.active() != null) rejectQueuedResultHandler.value() else {
+                                pendingProductConfirmation = false; voiceDraftActive = false; draftSpokenText = null; draftLineTotalPaise = null
+                                lineTotalText = ""; lineTotalConfirmed = false; itemName = ""; quantity = ""; selectedUnit = null; priceText = ""; voiceTranscript = ""
+                                voiceMessage = "Item rejected. Try again."; activeCell = "item"; itemFocusRequester.requestFocus()
+                            }
+                        }) { Text("Reject", maxLines = 1, softWrap = false, fontSize = 9.sp) }
                     }
                     if (voiceTranscript.isNotBlank()) {
                         Text("Heard: $voiceTranscript", style = MaterialTheme.typography.bodySmall, maxLines = 2)
